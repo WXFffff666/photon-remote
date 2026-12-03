@@ -61,6 +61,13 @@ gh secret set KEY_PASSWORD --body "你的key密码" --repo WXFffff666/photon-rem
 
 > `release.yml` 会 `echo "::add-mask::"` 屏蔽密码，日志中不会泄露；并校验 `apksigner verify` 且拒绝 debug 证书（若 secrets 已设但仍为 debug 签名则直接失败）。
 
+### 发布前检查
+
+- `v1.0.0` 已经公开发布。发布后续版本必须继续使用同一签名密钥，否则现有安装无法通过 APK 更新，只能卸载后重装。
+- 当前仓库未配置以上 4 个 Actions secrets 时，Release 工作流会在构建前停止。不能用临时新密钥替代原密钥来绕过这个门槛。
+- 本地 `assembleRelease` 在找不到 keystore 时会回退 debug 签名，产物仅用于测试。执行 `apksigner verify --print-certs`，确认是预期的正式证书后再分发。
+- 2026-12-04 检查：GitHub Actions secrets 列表为空，因此本轮只修复并验证 CI；没有发布会与 `v1.0.0` 签名不兼容的 APK。
+
 ## 4. 常见坑
 
 - **tag 与 versionName 不一致**：`release.yml` 会 `grep versionName` 与 `tag` 严格校验 `tag == v<versionName>`，不一致直接 `exit 1`（避免发错版）。

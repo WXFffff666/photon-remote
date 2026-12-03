@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   build:
-    # Pin until android-actions/setup-android supports the Ubuntu 26.04 image's preinstalled cmdline-tools.
+    # Keep Android SDK setup deterministic across hosted runner image updates.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
