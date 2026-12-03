@@ -73,7 +73,7 @@
 
 | 层面 | 技术 | 版本 / 说明 |
 |---|---|---|
-| 语言 | Kotlin | 2.1.20 |
+| 语言 | Kotlin + Rust 核心 | Kotlin 2.1.20；Rust 2021 |
 | UI | Jetpack Compose + Material 3 | BOM 2025.06.01，动态取色 + 深浅色 + 纯黑 + 强调色 |
 | 自适应 | material3-adaptive-navigation-suite / adaptive | 手机 Compact 与平板 Expanded 双形态 |
 | 数据库 | Room | 2.7.1，设备 / 按键 / 宏三表 |
@@ -199,7 +199,7 @@ tools\smoke.bat
 
 ## 架构简述
 
-单模块 + 简单 MVVM + Repository + 手动 DI（无 Hilt），依赖方向单向：UI → Repository → 数据层 / 红外层。
+Android 层使用 MVVM + Repository + 手动 DI（无 Hilt），UI → Repository → 数据层 / 红外层。独立 `ir-native` Gradle 模块持有 Rust IR 波形核心；Android 系统 API 与 UI 保留在 Kotlin。
 
 ```
 app/src/main/java/com/photon/remote/
@@ -230,6 +230,7 @@ app/src/main/java/com/photon/remote/
 - **发射链路**：`CodeResolver` 是「按钮动作 → 红外波形」的唯一入口；所有发送与 IREXT 解码经 `IrDispatcher` 单线程队列串行，页面会话与一次性调用（宏 / 暴力找码）互不干扰。
 - **会话守卫**：IREXT 二进制按需打开，进入遥控器页打开一次、退出关闭；一次性的 open/decode/close 自包含，且无论成败都会恢复先前的打开会话。
 - **容错**：x86 设备无 IREXT so 时自动降级为协议编码器直发，绝不崩溃。
+- **Rust 迁移边界**：`ir-native/src/main/rust` 是纯 Rust 协议核心；`RustIrCore` 是 JNI 接口边界。要在 Android APK 中启用它，仍需为目标 ABI 构建并打包 JNI `.so`，未集成的协议继续使用现有 Kotlin 编码器。
 
 ---
 

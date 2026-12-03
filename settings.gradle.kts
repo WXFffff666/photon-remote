@@ -1,4 +1,4 @@
-// 仓库配置：app 单模块（计划 §6.1）
+// 仓库配置：Android UI 与 Rust 红外核心模块
 pluginManagement {
     repositories {
         google { content { includeGroupByRegex("com\\.android.*"); includeGroupByRegex("com\\.google.*"); includeGroupByRegex("androidx.*") } }
@@ -12,3 +12,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "PhotonRemote"
 include(":app")
+include(":ir-native")
