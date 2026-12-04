@@ -160,15 +160,11 @@ jobs:
             echo "::error::Rust IR engine missing from release APK"
             exit 1
           }
-          # 混淆不得重命名 JNI 入口类（否则 UnsatisfiedLinkError → 静默回退）
-          MAPPING=app/build/outputs/mapping/release/mapping.txt
-          if [ -f "$MAPPING" ]; then
-            grep -q '^com\.photon\.remote\.ir\.nativecore\.NativeIrBridge -> com\.photon\.remote\.ir\.nativecore\.NativeIrBridge:' "$MAPPING" || {
-              echo "::error::NativeIrBridge was renamed by R8 — JNI symbol lookup would fail"
-              exit 1
-            }
-          fi
           echo "APK verification passed"
+
+      # 深度校验：ELF 架构、7 个 JNI 符号、R8 是否改名（改名 = 静默回退 Kotlin）
+      - name: Verify Rust engine integrity
+        run: pwsh -NoProfile -File ./tools/verify-release-apk.ps1
 
       - name: Verify signing
         run: |

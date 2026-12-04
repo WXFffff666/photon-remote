@@ -41,7 +41,7 @@ echo [smoke] project root=%PROJECT_ROOT%
 
 REM ---------- 1/6 rust fmt ----------
 echo.
-echo [smoke] == [1/6] cargo fmt --check ==
+echo [smoke] == [1/7] cargo fmt --check ==
 pushd "%PROJECT_ROOT%"
 cargo fmt --check
 if errorlevel 1 (
@@ -53,7 +53,7 @@ echo [smoke] [PASS] cargo fmt
 
 REM ---------- 2/6 rust clippy ----------
 echo.
-echo [smoke] == [2/6] cargo clippy -D warnings ==
+echo [smoke] == [2/7] cargo clippy -D warnings ==
 cargo clippy --all-targets --locked -- -D warnings
 if errorlevel 1 (
     echo [smoke] [FAIL] cargo clippy failed, see log above.
@@ -64,7 +64,7 @@ echo [smoke] [PASS] cargo clippy
 
 REM ---------- 3/6 rust tests ----------
 echo.
-echo [smoke] == [3/6] cargo test ==
+echo [smoke] == [3/7] cargo test ==
 cargo test --locked
 if errorlevel 1 (
     echo [smoke] [FAIL] cargo test failed, see log above.
@@ -76,7 +76,7 @@ echo [smoke] [PASS] cargo test
 
 REM ---------- 4/6 lint + debug build ----------
 echo.
-echo [smoke] == [4/6] lintDebug + assembleDebug ==
+echo [smoke] == [4/7] lintDebug + assembleDebug ==
 call "%GRADLEW%" :app:lintDebug :app:assembleDebug
 if errorlevel 1 (
     echo [smoke] [FAIL] lintDebug/assembleDebug failed. Lint report: app\build\reports\lint-results-debug.html
@@ -86,7 +86,7 @@ echo [smoke] [PASS] lintDebug + assembleDebug
 
 REM ---------- 5/6 unit tests (includes Rust<->Kotlin parity) ----------
 echo.
-echo [smoke] == [5/6] testDebugUnitTest ==
+echo [smoke] == [5/7] testDebugUnitTest ==
 call "%GRADLEW%" :app:testDebugUnitTest
 if errorlevel 1 (
     echo [smoke] [FAIL] testDebugUnitTest has failures, report: app\build\reports\tests\testDebugUnitTest\index.html
@@ -94,17 +94,35 @@ if errorlevel 1 (
 )
 echo [smoke] [PASS] testDebugUnitTest
 
-REM ---------- 6/6 release build + native lib check ----------
+REM ---------- 6/7 release build + native lib check ----------
 echo.
-echo [smoke] == [6/6] assembleRelease + native lib check ==
+echo [smoke] == [6/7] assembleRelease + Rust engine integrity ==
 call "%GRADLEW%" :app:assembleRelease
 if errorlevel 1 (
     echo [smoke] [FAIL] assembleRelease failed, see log above.
     exit /b 1
 )
-powershell -NoProfile -Command "$apk = Get-ChildItem '%PROJECT_ROOT%\app\build\outputs\apk\release\PhotonRemote-release-v*.apk' | Select-Object -First 1; if (-not $apk) { Write-Host '[smoke] [FAIL] release APK not found'; exit 1 }; Add-Type -AssemblyName System.IO.Compression.FileSystem; $z = [System.IO.Compression.ZipFile]::OpenRead($apk.FullName); $libs = $z.Entries | Where-Object { $_.FullName -like 'lib/*/libphoton_ir_core.so' } | ForEach-Object { $_.FullName }; $z.Dispose(); if (-not $libs) { Write-Host '[smoke] [FAIL] libphoton_ir_core.so missing from release APK'; exit 1 }; Write-Host ('[smoke] native libs: ' + ($libs -join ', '))"
-if errorlevel 1 exit /b 1
-echo [smoke] [PASS] assembleRelease + native lib check
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& '%PROJECT_ROOT%\tools\verify-release-apk.ps1'; exit $LASTEXITCODE"
+if errorlevel 1 (
+    echo [smoke] [FAIL] release APK Rust engine verification failed.
+    exit /b 1
+)
+echo [smoke] [PASS] assembleRelease + Rust engine integrity
+
+REM ---------- 7/7 instrumented tests on emulator (skipped when absent) ----------
+echo.
+echo [smoke] == [7/7] connectedDebugAndroidTest (needs a running emulator/device) ==
+"%ANDROID_HOME%\platform-tools\adb.exe" devices 2>nul | findstr /R /C:"emulator-" /C:"	device$" >nul
+if errorlevel 1 (
+    echo [smoke] [SKIP] no device/emulator attached - JVM + APK checks already passed
+) else (
+    call "%GRADLEW%" :app:connectedDebugAndroidTest
+    if errorlevel 1 (
+        echo [smoke] [FAIL] instrumented tests failed, report: app\build\reports\androidTests\connected\debug\index.html
+        exit /b 1
+    )
+    echo [smoke] [PASS] connectedDebugAndroidTest
+)
 
 REM ---------- summary ----------
 echo.
@@ -112,6 +130,6 @@ echo ============================================================
 echo [smoke] ALL PASSED
 echo         cargo fmt + clippy + test
 echo         lintDebug + assembleDebug + testDebugUnitTest
-echo         assembleRelease + libphoton_ir_core.so packaged
+echo         assembleRelease + Rust engine integrity
 echo ============================================================
 exit /b 0

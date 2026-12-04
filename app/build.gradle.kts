@@ -281,6 +281,12 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.mockito.core)
     // Room in-memory 单测（Robolectric 提供 Android 框架环境）
-    testImplementation("org.robolectric:robolectric:4.14.1")
-    testImplementation("androidx.test:core:1.6.1")
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+
+    // Instrumented 测试：在真实 Android 运行时验证 APK 内的 Rust .so 能加载并算出正确波形。
+    // JVM 测试只覆盖 host 库，ABI / 打包 / release 优化任一环节出问题它都不会红。
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
 }

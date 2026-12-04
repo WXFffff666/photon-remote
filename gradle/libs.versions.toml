@@ -14,6 +14,11 @@ kotlinxSerialization = "1.8.1"
 adaptive = "1.1.0"
 junit = "4.13.2"
 mockito = "5.14.2"
+androidxTestExtJunit = "1.2.1"
+androidxTestRunner = "1.6.2"
+androidxTestRules = "1.6.1"
+robolectric = "4.14.1"
+androidxTestCore = "1.6.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -42,6 +47,11 @@ androidx-adaptive-navigation = { group = "androidx.compose.material3.adaptive", 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 # 单测用 mock：ConsumerIrManager / Vibrator / Context 为 android 框架类，本地 JVM 测试需 mock（无真机环境）
 mockito-core = { group = "org.mockito", name = "mockito-core", version.ref = "mockito" }
+androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
+androidx-test-rules = { group = "androidx.test", name = "rules", version.ref = "androidxTestRules" }
+androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidxTestCore" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

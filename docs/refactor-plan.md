@@ -17,6 +17,12 @@
 它是逐字节回归基准（没有它无法证明 Rust 波形仍正确），也是原生库加载失败时的发码兜底。
 两者由 `RustProtocolParityTest` 强制一致，任何一侧漂移都会让构建失败。
 
+**JNI 库版本**：`jni = 0.22.4`。0.22 的 `EnvUnowned` / `EnvOutcome` 会把 native 函数体
+包进 `catch_unwind`，所以**Rust panic 会变成 Java 异常而不是 abort 进程**。对发码路径来说
+这比崩溃安全得多：一次错误的码值不该让整个 App 死掉。错误策略（`NativeErrorPolicy`）
+把业务错误映射为 `IllegalArgumentException`、把 JNI 环境故障映射为 `IllegalStateException`，
+让 Kotlin 侧能区分"输入不合法"和"原生层坏了"，只在后者回退。
+
 ### 仍在 Kotlin 的部分（有意保留）
 
 - Compose UI、导航、Material You 主题
@@ -47,31 +53,54 @@ cd native/ir-core; cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 24 -o ../.
 
 因此 `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease` 一条命令就能完成全链路。
 
-### 验证矩阵（本次实测）
+### 验证矩阵（全部为本机 + 模拟器实测结果）
 
 | 项目 | 结果 |
 |------|------|
 | `cargo test`（Rust 单测） | 24 passed, 0 failed |
 | `cargo clippy --all-targets -- -D warnings` | 通过 |
 | `cargo fmt --check` | 通过 |
-| `:app:testDebugUnitTest` | 39 suites / 267 tests, 0 failed |
+| `:app:testDebugUnitTest`（JVM，host 库） | 267 tests, 0 failed |
 | `:app:lintDebug` | 通过 |
-| `:app:assembleDebug` | 成功 |
-| `:app:assembleRelease` | 成功，v2+v3 签名 |
-| APK 内 `libphoton_ir_core.so` | arm64-v8a / armeabi-v7a / x86_64 均在包内 |
-| R8 后 JNI 入口保留 | `mapping.txt` 确认 `NativeIrBridge` 未重命名 |
+| `:app:assembleDebug` / `assembleRelease` | 成功，release v2+v3 签名 |
+| **`connectedDebugAndroidTest`（Android 15 x86_64 模拟器）** | **8 tests, 0 failed** |
+| `tools/verify-release-apk.ps1` | 全部检查通过 |
 
-`RustProtocolParityTest` 覆盖的内容：
+### 三层验证各自能证明什么
 
-- 14 种协议 × 2 种按压语义的完整波形逐元素比对
-- 边界输入（空串、短码、全 F、超位宽、非十六进制、RAW 非法值）的接受/拒绝行为一致性
-- 载波频率与长按重复间隔元数据一致性
-- PCM 合成在 192kHz / 96kHz、mono / stereo 下逐样本一致
-- RLE 帧在 3 组频率/波形下往返一致
+JNI 断链有好几种失败方式，没有任何单层测试能全覆盖，因此分三层：
+
+| 层 | 加载什么 | 能证明 | 证明不了 |
+|---|---|---|---|
+| `cargo test` | Rust 纯逻辑 | 算法、边界、PANIC 安全 | 任何 JNI 相关的事 |
+| `RustProtocolParityTest`（JVM） | **host** 动态库（.dll/.so） | JNI 签名映射正确、Rust 与 Kotlin 逐字节一致、异常能跨边界抛回 | Android ABI、打包、R8、release 优化 |
+| `RustEngineInstrumentedTest`（设备） | **APK 内**的 `.so` | 真实 Android 运行时能 `System.loadLibrary`、符号能绑定、release 的 LTO/strip 没把符号干掉 | R8 混淆（instrumented 只跑 debug 变体） |
+| `verify-release-apk.ps1` | **release** APK 静态产物 | R8 没改 `NativeIrBridge` 类名/方法名、.so 的 ELF 架构正确、7 个符号在 LTO 后仍导出 | 运行时行为（靠上两层） |
+
+最后两层是互补的：instrumented test 跑不了 release 变体（R8 会裁掉 androidx.test 的运行时依赖，
+测试包自身崩溃，得到假的 "0 tests"），所以 release 的完整性用静态校验兜住。
+
+### `RustEngineInstrumentedTest` 覆盖内容
+
+- 原生库在设备上加载成功，`coreVersion()` 返回 `0.1.0`
+- 实际 ABI 在 arm64-v8a / armeabi-v7a / x86_64 之内
+- 14 协议 × 2 按压语义在设备上全部能出波形
+- NEC 帧长精确等于 108800µs / 68 段（release 优化若引入溢出会立刻暴露）
+- PCM 在设备上合成，样本数 = 20889
+- RLE 帧往返一致
+- **非法输入抛 `IllegalArgumentException` 而不是 abort 进程**（验证 jni 0.22 的 panic 边界）
+
+### `verify-release-apk.ps1` 覆盖内容
+
+- APK 内含 arm64-v8a / armeabi-v7a / x86_64 三个 ABI 的 `libphoton_ir_core.so`
+- 每个 `.so` 的 ELF `e_machine` 与所在 ABI 目录一致（防止打错架构）
+- 每个 `.so` 仍导出全部 7 个 JNI 符号（release 的 `strip=symbols` 之后）
+- dex 中 `NativeIrBridge` 类描述符与 7 个 native 方法名完整（R8 改名会让 JNI 静默回退 Kotlin）
+- `mapping.txt` 确认该类未被重命名
 
 ## 三、真机验收要点
 
-自动化测试无法覆盖硬件，下列项目需在设备上确认：
+自动化已覆盖软件全链路（含 Android 运行时加载）。**只剩需要物理红外硬件**的项目：
 
 1. 设置页「关于」显示 `红外引擎：Rust core v0.1.0`（若显示回退原因，说明 `.so` 未加载）
 2. 内置红外：NEC 电视遥控器按键响应
@@ -90,3 +119,26 @@ cd native/ir-core; cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 24 -o ../.
 1. 码库解析器迁 Rust（`IrdbCsvParser` / `LircConfParser` / `FlipperIrParser`）—— 纯文本处理，收益明确
 2. RESTORE 模式：把 USB dongle 的接收/学习路径也放进 Rust
 3. IREXT 替换：需要完整码库兼容语料，风险最高，暂不动
+
+## 六、本轮新增的验证基建
+
+| 资产 | 作用 |
+|------|------|
+| `app/src/androidTest/.../RustEngineInstrumentedTest.kt` | 8 个设备端用例，验证 APK 内 `.so` 能加载并算出正确波形 |
+| `tools/verify-release-apk.ps1` | release 产物的静态校验：ELF 架构、JNI 符号、R8 是否改名 |
+| `tools/smoke.bat` 第 7 步 | 有设备时跑 instrumented test，无设备时跳过并说明 |
+
+CI 已接入：`.github/workflows/ci.yml` 增加 KVM 启用 + `reactivecircus/android-emulator-runner`
+跑 `connectedDebugAndroidTest`，并在 `assembleRelease` 后执行 `verify-release-apk.ps1`。
+
+### 一次踩坑记录（值得记住）
+
+一开始想用 `testBuildType = "release"` 让 instrumented test 直接跑 release 变体，结果：
+
+1. `androidx.test` 引用 errorprone 编译期注解，R8 报 Missing class → 加 `testProguardFiles`
+2. 加完后 R8 把 `androidx.tracing.Trace` 也裁了 → 运行时 `NoClassDefFoundError`
+3. 想关掉测试包 minify，但 AGP 的 androidTest 变体继承被测 buildType 的 minify 设置，
+   要绕开得引入额外 flavor，复杂度超过收益
+
+结论：**不跟构建系统对抗**。instrumented test 跑 debug（验证运行时行为），
+release 用静态校验（验证产物完整性）。两者拼起来覆盖完整，且都能稳定进 CI。

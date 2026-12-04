@@ -87,7 +87,7 @@
 | 码库解码 | IREXT | MIT，JNI 离线解码二进制码库 |
 | 码库数据 | irdb | 宽松许可，精选 CSV 离线打包 |
 | 构建 | AGP / Gradle wrapper | 8.9.1 / 8.14 |
-| 测试 | JUnit 4 + Mockito + Robolectric | 协议波形、PCM、RLE、仓储、调度器、序列化全覆盖 |
+| 测试 | JUnit 4 + Mockito + Robolectric + AndroidX Test | 协议波形 / PCM / RLE / 仓储 / 调度器 / 序列化 + 设备端 JNI 加载验证 |
 
 > 版本以 `gradle/libs.versions.toml` 与 `app/build.gradle.kts` 为唯一来源。
 
@@ -125,7 +125,7 @@
 | **红外引擎 Rust 化（协议 / PCM / USB RLE + JNI + ABI 打包）** | ✅ 已完成 |
 | IREXT JNI 解码桥 + 空调状态机 | ✅ 已完成 |
 | 离线码库资产（IREXT 索引 + 二进制 1.76MB + irdb 精选 CSV） | ✅ 已完成 |
-| 单元测试 | ✅ 267 个全部通过（含 Rust↔Kotlin 逐字节比对） |
+| 单元测试 | ✅ 267 个 JVM 测试 + 8 个设备端测试全部通过（含 Rust↔Kotlin 逐字节比对） |
 | UI 页面（首页 / 向导 / 遥控器 / 空调 / 宏 / 设置等） | ✅ 已完成 |
 
 ---
@@ -303,13 +303,35 @@ Kotlin 侧保留同构实现，`RustProtocolParityTest` 逐元素比对：
 
 原实现是 Kotlin，本次迁移后 Rust 成为权威实现。**任何一侧改动导致波形漂移，构建即失败** —— 这是"重构没改坏功能"的可执行证据，而不是口头保证。
 
+### 三层验证
+
+JNI 有几种不同的坏法，单层测试覆盖不全，因此分三层跑：
+
+| 层 | 加载/检查什么 | 命令 |
+|---|---|---|
+| Rust 纯逻辑 | 算法、边界、panic 安全 | `cargo test` |
+| JVM（host 库） | JNI 签名映射、与 Kotlin 逐字节一致 | `:app:testDebugUnitTest` |
+| Android 运行时 | APK 内 `.so` 能否加载、符号能否绑定 | `:app:connectedDebugAndroidTest` |
+| release 产物 | ELF 架构、7 个符号、R8 有没有改名 | `tools/verify-release-apk.ps1` |
+
+instrumented test 需要一个运行中的模拟器或真机：
+
+```bash
+# 创建并启动 x86_64 模拟器（Android 15）
+sdkmanager --install "emulator" "system-images;android-35;default;x86_64"
+avdmanager create avd -n photon_test -k "system-images;android-35;default;x86_64" -d pixel_6
+emulator -avd photon_test -no-snapshot -no-audio -no-window &
+./gradlew :app:connectedDebugAndroidTest
+```
+
 ### 防静默回退
 
-原生库缺失、ABI 不匹配、R8 改名都会让 JNI 抛 `UnsatisfiedLinkError`，进而静默走 Kotlin 分支 —— 功能看起来正常，但 Rust 等于没接入。三道闸口挡住这种情况：
+原生库缺失、ABI 不匹配、R8 改名都会让 JNI 抛 `UnsatisfiedLinkError`，进而静默走 Kotlin 分支 —— 功能看起来正常，但 Rust 等于没接入。四道闸口挡住这种情况：
 
 1. `proguard-rules.pro` 整类 keep `NativeIrBridge`，并保留所有 `native` 方法名
-2. 单测硬断言 `NativeIrBridge.isAvailable` 为 true（host `.so`/`.dll` 由 Gradle 构建）
-3. Release 工作流校验 APK 内含 `libphoton_ir_core.so`，且 `mapping.txt` 里该类未被重命名
+2. JVM 单测硬断言 `NativeIrBridge.isAvailable` 为 true（host `.so`/`.dll` 由 Gradle 构建）
+3. instrumented test 在真实 Android 上断言库已加载、非法输入抛 `IllegalArgumentException`
+4. `verify-release-apk.ps1` 校验 release APK 内的 ELF 架构、JNI 符号与 dex 方法名
 
 真机上可在 **设置 → 关于 → 红外引擎** 看到实际状态：`Rust core v0.1.0` 或回退原因。
 
