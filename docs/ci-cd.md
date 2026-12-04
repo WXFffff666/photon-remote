@@ -22,7 +22,9 @@ gh run download <run-id> -n apk-<sha> --dir /tmp/ci-apk && ls /tmp/ci-apk
 
 - **并发**：`ci-${{ github.ref }}` + `cancel-in-progress: true`，密集 push 自动取消旧运行。
 - **产物**：`actions/upload-artifact@v4` 上传 `app/build/outputs/apk/**/PhotonRemote-*.apk`（保留 14 天）与 `build/reports`。
-- **质量门**：`lintDebug` + `testDebugUnitTest` + 双 `assemble` 均成功才算通过。
+- **质量门**：`cargo fmt --check` + `cargo clippy -D warnings` + `cargo test` + `lintDebug` + `testDebugUnitTest` + 双 `assemble` 均成功才算通过。
+- **Rust 门禁**：CI 安装 Rust（含 3 个 Android target）与 `cargo-ndk 4.1.2`；`testDebugUnitTest` 会加载 host 版 Rust 引擎做 Rust↔Kotlin 逐字节比对。
+- **原生库校验**：CI 额外 `unzip -l` 检查 debug/release APK 里都有 `libphoton_ir_core.so`，防止打包链路失效却显示成功。
 
 ## 发布 Release（tag 触发）
 
@@ -41,9 +43,10 @@ curl -I https://github.com/WXFffff666/photon-remote/releases/download/v1.0.1/Pho
 ```
 
 - **tag 校验**：`release.yml` 校验 `tag == v<versionName>`，不符直接失败（防止误发）。
-- **签名**：见 `docs/ci-signing.md` 配置 4 个 secrets；未配则产 debug 签名包（不可分发）。
-- **幂等/并发**：`release-${{ github.ref }}` + `gh release view` 检查已存在则更新资产；重复 push 同 tag 旧运行被取消。
-- **手动触发**：Actions 页 → Release → Run workflow → 输入 tag（如 `v1.0.1`）。
+- **签名**：见 `docs/ci-signing.md` 配置 4 个 secrets；未配则硬失败（不再产出 debug 签名包）。
+- **发布前校验**：APK 内必须含 `libphoton_ir_core.so`；`mapping.txt` 里 `NativeIrBridge` 不得被 R8 重命名（否则 JNI 静默回退）；`apksigner verify` 拒绝 debug 证书。
+- **幂等/并发**：`release-${{ github.ref }}` + `gh release view` 检查已存在则更新资产与说明；重复 push 同 tag 旧运行被取消。
+- **手动触发**：Actions 页 → Release → Run workflow → 输入 tag（如 `v1.1.0`）。
 
 ## 回滚
 
@@ -59,12 +62,15 @@ git tag v1.0.1 && git push origin v1.0.1
 
 ```powershell
 tools\smoke.bat
-# 等价于 CI 的：lintDebug + testDebugUnitTest + assembleDebug + assembleRelease
+# 等价于 CI 的：rust 检查 + lintDebug + testDebugUnitTest + assembleDebug + assembleRelease
+cd native\ir-core; cargo fmt --check; cargo clippy --all-targets -- -D warnings; cargo test; cd ..\..
 .\gradlew.bat :app:lintDebug
 .\gradlew.bat :app:testDebugUnitTest
 .\gradlew.bat :app:assembleDebug :app:assembleRelease
 ls app/build/outputs/apk/debug/PhotonRemote-debug-v*.apk
 ls app/build/outputs/apk/release/PhotonRemote-release-v*.apk
+# 确认 Rust 引擎进了包
+unzip -l app/build/outputs/apk/release/PhotonRemote-release-v*.apk | Select-String photon_ir_core
 ```
 
 ## 产物命名

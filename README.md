@@ -7,6 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-7.0%2B-brightgreen.svg)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-purple.svg)](gradle/libs.versions.toml)
+[![Rust](https://img.shields.io/badge/Core-Rust-orange.svg)](native/ir-core)
 [![Compose](https://img.shields.io/badge/UI-Compose%20M3-blue.svg)](gradle/libs.versions.toml)
 [![CI](https://github.com/WXFffff666/photon-remote/actions/workflows/ci.yml/badge.svg)](https://github.com/WXFffff666/photon-remote/actions/workflows/ci.yml)
 [![Release](https://github.com/WXFffff666/photon-remote/actions/workflows/release.yml/badge.svg)](https://github.com/WXFffff666/photon-remote/actions/workflows/release.yml)
@@ -24,6 +25,7 @@
 - [快速上手 / 演示指南](#快速上手--演示指南)
 - [构建说明](#构建说明)
 - [架构简述](#架构简述)
+- [Rust 红外引擎](#rust-红外引擎)
 - [码库与许可声明](#码库与许可声明)
 - [许可证](#许可证)
 - [免责声明](#免责声明)
@@ -41,7 +43,7 @@
 - **机顶盒省市区运营商三级筛选**：省份 → 城市 → 运营商（中国移动 / 中国联通 / 中国电信 / 中国广电），数据来自 IREXT 索引。
 - **遥控器主界面**：醒目电源键、中央方向键（D-pad）、音量/频道列、可折叠展开的数字键盘、返回/菜单/输入源按键。
 - **按压反馈**：按键按压动画、轻震动反馈、长按连发（NEC 家族与 JVC 按协议短重复帧节奏，其余按 250ms）。
-- **14 种红外协议编码器**：NEC / NECx1 / NECx2 / RC5 / RC6 / SONY12 / SONY15 / SONY20 / SAMSUNG32 / SHARP / JVC / KASEIKYO / PIONEER / RAW，每种协议均有完整波形单元测试（前导、位序、帧尾、总长）。
+- **14 种红外协议编码器**：NEC / NECx1 / NECx2 / RC5 / RC6 / SONY12 / SONY15 / SONY20 / SAMSUNG32 / SHARP / JVC / KASEIKYO / PIONEER / RAW，由 Rust 引擎统一实现（前导、位序、帧尾、补零、长按重复帧），每种协议均有完整波形单元测试，且与 Kotlin 参考实现逐字节比对。
 - **IREXT 离线码库**：JNI 解码，覆盖国内机顶盒、空调等全品类二进制码库，完全离线内置，不依赖网络。
 - **自定义布局编辑**：6×8 网格画布，长按拖拽移动、缩放（colSpan/rowSpan）、圆形与圆角矩形切换、从按键抽屉添加按键，保存为自定义布局。
 - **主题**：Material You 动态取色（Android 12+）、深浅色切换、自定义强调色（8 选 1）。
@@ -81,10 +83,11 @@
 | 序列化 | kotlinx.serialization | 1.8.1（按钮动作 / 布局 / 备份） |
 | 导航 | Navigation Compose | 2.9.0 |
 | 内置红外 | android.hardware.ConsumerIrManager | 系统红外发射 |
+| 红外引擎 | Rust（`native/ir-core`） | 协议波形 / PCM 合成 / USB RLE 帧，JNI 接入 |
 | 码库解码 | IREXT | MIT，JNI 离线解码二进制码库 |
 | 码库数据 | irdb | 宽松许可，精选 CSV 离线打包 |
 | 构建 | AGP / Gradle wrapper | 8.9.1 / 8.14 |
-| 测试 | JUnit 4 + Mockito + Robolectric | 协议波形、仓储、调度器、序列化全覆盖 |
+| 测试 | JUnit 4 + Mockito + Robolectric | 协议波形、PCM、RLE、仓储、调度器、序列化全覆盖 |
 
 > 版本以 `gradle/libs.versions.toml` 与 `app/build.gradle.kts` 为唯一来源。
 
@@ -119,9 +122,10 @@
 | 工程骨架（Gradle / Manifest / 主题 / 导航） | ✅ 已完成 |
 | 数据层（Room 三表 / DataStore / Repository / 序列化） | ✅ 已完成 |
 | 红外核心（14 种协议编码器 / 内置 / USB / 音频发射器 / 调度器） | ✅ 已完成 |
+| **红外引擎 Rust 化（协议 / PCM / USB RLE + JNI + ABI 打包）** | ✅ 已完成 |
 | IREXT JNI 解码桥 + 空调状态机 | ✅ 已完成 |
 | 离线码库资产（IREXT 索引 + 二进制 1.76MB + irdb 精选 CSV） | ✅ 已完成 |
-| 单元测试 | ✅ 211 个全部通过 |
+| 单元测试 | ✅ 267 个全部通过（含 Rust↔Kotlin 逐字节比对） |
 | UI 页面（首页 / 向导 / 遥控器 / 空调 / 宏 / 设置等） | ✅ 已完成 |
 
 ---
@@ -166,8 +170,18 @@
 |---|---|
 | JDK | 17 |
 | Android SDK | 36（compileSdk = 36） |
+| Android NDK | 27.2.12479018（交叉编译 Rust 引擎） |
+| Rust | 1.77+，targets：`aarch64-linux-android` / `armv7-linux-androideabi` / `x86_64-linux-android` |
+| cargo-ndk | 4.1.2 |
 | Gradle | 8.14（wrapper 已内置，无需单独安装） |
 | 设备 | minSdk 24（Android 7.0），targetSdk 35 |
+
+Rust 工具链与 target 一次装齐：
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
+```
 
 ### 构建命令
 
@@ -180,11 +194,25 @@ gradlew.bat assembleDebug
 # 发布包（R8 混淆 + 资源压缩）
 gradlew.bat assembleRelease
 
-# 单元测试（协议波形 / 数据层 / 调度器 / 序列化）
+# 单元测试（协议波形 / PCM / RLE / 数据层 / 调度器 / 序列化）
 gradlew.bat testDebugUnitTest
 
 # 一键冒烟：assembleDebug + testDebugUnitTest（Windows）
 tools\smoke.bat
+```
+
+Rust 引擎由 Gradle 自动构建，无需手工执行：
+
+- `buildRustHost` → host 动态库进 `java.library.path`，供 JVM 单测做 Rust↔Kotlin 逐字节比对
+- `rustAndroidTask` → 交叉编译 arm64-v8a / armeabi-v7a / x86_64 并打进 APK 的 `jniLibs`
+
+单独验证 Rust 引擎：
+
+```bash
+cd native/ir-core
+cargo fmt --check
+cargo clippy --all-targets -- -- -D warnings
+cargo test
 ```
 
 ### CI/CD（提交即构建，tag 即发布）
@@ -212,24 +240,78 @@ app/src/main/java/com/photon/remote/
 │   └── repository/             #   统一仓储（设备 + 按键 + 宏 + 收藏排序）
 ├── ir/                         # 红外层
 │   ├── core/                   #   IRPattern / 协议枚举 / 编码器接口
-│   ├── protocol/               #   14 种协议编码器（每协议一个文件）
+│   ├── nativecore/             #   Rust 引擎 JNI 封装（NativeIrBridge + RustProtocolEncoder）
+│   ├── protocol/               #   14 种协议编码器（Rust 主打，Kotlin 回退/基准）
 │   ├── transmitter/            #   内置 / USB / 音频发射器 + 路由 + 调度器
 │   └── irext/                  #   IREXT JNI 解码桥 + 空调状态机
-├── codebase/                   # 码库层（开发中）
+├── codebase/                   # 码库层
 │   ├── importer/               #   Flipper .ir / LIRC .conf / JSON 备份
 │   └── finder/                 #   暴力找码引擎
-├── ui/                         # UI 层（页面开发中）
+├── ui/                         # UI 层
 │   ├── theme/                  #   动态取色 / 深浅色 / 纯黑 / 强调色
 │   ├── navigation/             #   导航骨架（自适应 NavigationSuite）
 │   └── ...                     #   首页 / 向导 / 遥控器 / 空调 / 宏 / 设置
-└── viewmodel/                  # 页面 ViewModel（开发中）
+└── viewmodel/                  # 页面 ViewModel
+
+native/ir-core/                 # Rust 红外引擎（Cargo crate）
+├── src/protocol.rs             #   14 种协议波形（唯一权威实现）
+├── src/audio.rs                #   38kHz 载波 → 16bit PCM
+├── src/usb.rs                  #   USB dongle RLE 帧构造 / 解析
+└── src/jni_bridge.rs           #   JNI 适配层
 ```
 
 **关键设计**：
 
 - **发射链路**：`CodeResolver` 是「按钮动作 → 红外波形」的唯一入口；所有发送与 IREXT 解码经 `IrDispatcher` 单线程队列串行，页面会话与一次性调用（宏 / 暴力找码）互不干扰。
+- **Rust 引擎分层**：可移植的确定性逻辑（协议波形 / PCM / RLE）在 `native/ir-core`；Android 系统集成（ConsumerIr / USB Host / AudioTrack）留在 Kotlin。Kotlin 保留同构实现，既是原生库缺失时的发码兜底，也是 `RustProtocolParityTest` 的比对基准 —— 两侧任一漂移都会让测试失败。
+- **JNI 防回退**：`NativeIrBridge` 在 `proguard-rules.pro` 里整类 keep；R8 一旦重命名类或方法，JNI 符号匹配不上会静默回退 Kotlin。Release 构建额外校验 `mapping.txt` 与 APK 内的 `.so`。
 - **会话守卫**：IREXT 二进制按需打开，进入遥控器页打开一次、退出关闭；一次性的 open/decode/close 自包含，且无论成败都会恢复先前的打开会话。
-- **容错**：x86 设备无 IREXT so 时自动降级为协议编码器直发，绝不崩溃。
+- **容错**：x86 设备无 IREXT so 时自动降级为协议编码器直发，绝不崩溃；Rust 库加载失败同样回退 Kotlin 并在设置页「关于」显示原因。
+
+---
+
+## Rust 红外引擎
+
+红外链路里"确定性的数学"在 Rust 里，Android 系统集成留在 Kotlin。
+
+### 为什么这么切
+
+Android 应用不可能整体用 Rust 重写：UI（Compose）、Room、`ConsumerIrManager`、USB Host、`AudioTrack` 只有 Kotlin/Java 绑定。真正能搬、并且搬了有价值的是**可移植、可测试、跨平台一致的纯逻辑**：
+
+| 迁到 Rust | 留在 Kotlin |
+|---|---|
+| 14 种协议波形编码 | Compose UI / 导航 / 主题 |
+| 38kHz 载波 PCM 合成 | `AudioTrack` 播放与采样率探测 |
+| USB dongle RLE 帧构造 / 解析 | USB Host 权限、端点、bulk 传输 |
+| 协议元数据（载波、重复间隔、位宽、输入校验） | Room / DataStore / 系统服务 |
+
+### 三个模块
+
+- `src/protocol.rs` —— 14 种协议波形。输出统一为「偶数下标 mark、奇数下标 space、mark 开头」。
+- `src/audio.rs` —— 相位累加器合成 38kHz 方波，192kHz 下 ≈5.05 采样/周期；mono / stereo 反相两种模式。
+- `src/usb.rs` —— RLE 帧：`'P''I'` + 版本 + 频率(LE16) + (时长LE24, 计数)… + XOR 校验；56 字节分片，末片补 0。
+
+### 兼容性怎么保证
+
+Kotlin 侧保留同构实现，`RustProtocolParityTest` 逐元素比对：
+
+- 14 协议 × 2 按压语义的完整波形
+- 边界输入（空串 / 短码 / 全 F / 超位宽 / 非十六进制 / RAW 非法值）的接受与拒绝行为
+- 载波频率、长按重复间隔元数据
+- PCM 在 192k / 96k、mono / stereo 下逐样本一致
+- RLE 帧往返一致
+
+原实现是 Kotlin，本次迁移后 Rust 成为权威实现。**任何一侧改动导致波形漂移，构建即失败** —— 这是"重构没改坏功能"的可执行证据，而不是口头保证。
+
+### 防静默回退
+
+原生库缺失、ABI 不匹配、R8 改名都会让 JNI 抛 `UnsatisfiedLinkError`，进而静默走 Kotlin 分支 —— 功能看起来正常，但 Rust 等于没接入。三道闸口挡住这种情况：
+
+1. `proguard-rules.pro` 整类 keep `NativeIrBridge`，并保留所有 `native` 方法名
+2. 单测硬断言 `NativeIrBridge.isAvailable` 为 true（host `.so`/`.dll` 由 Gradle 构建）
+3. Release 工作流校验 APK 内含 `libphoton_ir_core.so`，且 `mapping.txt` 里该类未被重命名
+
+真机上可在 **设置 → 关于 → 红外引擎** 看到实际状态：`Rust core v0.1.0` 或回退原因。
 
 ---
 

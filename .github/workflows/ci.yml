@@ -13,11 +13,15 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # 与 app/build.gradle.kts / gradle/libs.versions.toml 保持一致
+  NDK_VERSION: '27.2.12479018'
+  RUST_ANDROID_TARGETS: 'aarch64-linux-android armv7-linux-androideabi x86_64-linux-android'
+
 jobs:
   build:
-    # Keep Android SDK setup deterministic across hosted runner image updates.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,9 +37,9 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install Android platforms
+      - name: Install Android platforms, build-tools and NDK
         run: |
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;${NDK_VERSION}"
           sdkmanager --list_installed
 
       - name: Setup Gradle
@@ -44,13 +48,41 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           cache-read-only: false
 
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          components: rustfmt, clippy
+          target: ${{ env.RUST_ANDROID_TARGETS }}
+
+      - name: Cache cargo build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/ir-core/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('native/ir-core/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+
+      # Rust 引擎是发布产物的核心：fmt / clippy / 单测全绿才算通过
+      - name: Check Rust core
+        working-directory: native/ir-core
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
       - name: Lint (Debug)
         run: ./gradlew :app:lintDebug --stacktrace
 
-      - name: Unit tests
+      # testDebugUnitTest 会跑 RustProtocolParityTest：真实的 host cdylib vs Kotlin 基准
+      - name: Unit tests (includes Rust↔Kotlin parity)
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Assemble Debug
@@ -59,14 +91,22 @@ jobs:
       - name: Assemble Release (unsigned fallback)
         run: ./gradlew :app:assembleRelease --stacktrace
 
-      - name: Verify APK naming
+      - name: Verify APK naming and native libraries
         run: |
           echo "=== APK outputs ==="
           ls -lh app/build/outputs/apk/debug/ || true
           ls -lh app/build/outputs/apk/release/ || true
           test -f app/build/outputs/apk/debug/PhotonRemote-debug-v*.apk || (echo "DEBUG APK missing with expected name" && ls -R app/build/outputs/apk/ && exit 1)
           test -f app/build/outputs/apk/release/PhotonRemote-release-v*.apk || (echo "RELEASE APK missing with expected name" && ls -R app/build/outputs/apk/ && exit 1)
-          echo "APK naming OK"
+          # Rust 引擎必须真的被打进包（否则 APK 会静默回退 Kotlin）
+          for apk in app/build/outputs/apk/debug/PhotonRemote-*.apk app/build/outputs/apk/release/PhotonRemote-*.apk; do
+            echo "--- $apk ---"
+            unzip -l "$apk" | grep -E 'lib/(arm64-v8a|armeabi-v7a)/libphoton_ir_core\.so' || {
+              echo "::error::Rust IR engine (libphoton_ir_core.so) missing from $apk"
+              exit 1
+            }
+          done
+          echo "APK naming and native libraries OK"
 
       - name: Upload APKs
         if: always()

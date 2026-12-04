@@ -10,6 +10,15 @@
 # GetFieldID 按名字访问（acPower/acMode/acTemp 等），混淆会破坏绑定，必须整体保留
 -keep class net.irext.decode.sdk.** { *; }
 
+# Rust 红外引擎 JNI 保留规则（关键）：
+# JNI 按 "Java_<包路径>_<类名>_<方法名>" 查找符号。类名或方法名一旦被 R8 重命名，
+# 符号匹配不上 → UnsatisfiedLinkError → 静默回退 Kotlin 实现，功能"看似正常"但
+# Rust 引擎实际未生效。必须整类保留。
+-keep class com.photon.remote.ir.nativecore.NativeIrBridge { *; }
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
+
 # 序列化模型保留：kotlinx.serialization 通过反射读写字段，混淆字段名会导致序列化错乱
 -keep class com.photon.remote.data.model.** { *; }
 

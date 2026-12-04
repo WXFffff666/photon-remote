@@ -14,6 +14,7 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.photon.remote.ir.core.IRPattern
+import com.photon.remote.ir.nativecore.NativeIrBridge
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -217,6 +218,8 @@ class UsbIrTransmitter(private val context: Context) : IRTransmitter {
 
         /**
          * 构造 RLE 帧：mark/space 序列 → 相邻相同时长合并计数 → 分帧。
+         *
+         * 优先走 Rust 引擎（`native/ir-core/src/usb.rs`）；原生库不可用时回退到下方等价 Kotlin 实现。
          * 纯函数（不触碰 Android 对象），JVM 单测覆盖（UsbIrRleTest）。
          *
          * @param frequency 载波频率 Hz（0..65535）
@@ -226,6 +229,12 @@ class UsbIrTransmitter(private val context: Context) : IRTransmitter {
             require(intervals.isNotEmpty()) { "波形为空：intervals 不能为空" }
             require(frequency in 0..0xFFFF) { "频率超出 16 位范围: $frequency" }
 
+            NativeIrBridge.buildRleFrame(frequency, intervals)?.let { return it }
+            return buildRleFrameKotlin(frequency, intervals)
+        }
+
+        /** Kotlin 回退实现：与 Rust 逐字节等价（同一 RLE 合并 / 255 拆分 / XOR 校验规则）。 */
+        private fun buildRleFrameKotlin(frequency: Int, intervals: IntArray): ByteArray {
             val out = ByteArrayOutputStream()
             out.write(MAGIC[0].toInt()); out.write(MAGIC[1].toInt()); out.write(VERSION)
             out.write(frequency and 0xFF); out.write((frequency shr 8) and 0xFF)
@@ -252,14 +261,23 @@ class UsbIrTransmitter(private val context: Context) : IRTransmitter {
             flushRun()
 
             val body = out.toByteArray()
-            // 校验和：前序全部字节异或（TODO 实测校准：接收端是否要求校验）
+            // 校验和：前序全部字节异或
             var checksum = 0
             for (b in body) checksum = checksum xor (b.toInt() and 0xFF)
             return body.copyOf(body.size + 1).also { it[body.size] = checksum.toByte() }
         }
 
-        /** 解析 RLE 帧回 (频率, mark/space 序列) —— 供单测往返校验与调试（接收模式预留） */
+        /** 解析 RLE 帧回 (频率, mark/space 序列) —— 供单测往返校验与调试（接收模式预留）。 */
         fun decodeRleFrame(frame: ByteArray): Pair<Int, IntArray> {
+            val fromRust = NativeIrBridge.decodeRleFrame(frame)
+            if (fromRust != null && fromRust.isNotEmpty()) {
+                return fromRust[0] to fromRust.copyOfRange(1, fromRust.size)
+            }
+            return decodeRleFrameKotlin(frame)
+        }
+
+        /** Kotlin 回退实现：与 Rust 等价的帧解析。 */
+        private fun decodeRleFrameKotlin(frame: ByteArray): Pair<Int, IntArray> {
             require(frame.size >= 5) { "帧过短: ${frame.size} 字节" }
             val freq = (frame[3].toInt() and 0xFF) or ((frame[4].toInt() and 0xFF) shl 8)
             val intervals = mutableListOf<Int>()

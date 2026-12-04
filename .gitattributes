@@ -1,0 +1,30 @@
+# 统一定义行尾，避免 Windows 上 CRLF 转换污染源码与脚本
+# 默认：文本文件按 LF 存入仓库
+* text=auto eol=lf
+
+# Rust / Kotlin / Gradle / YAML / Markdown 一律 LF
+*.rs   text eol=lf
+*.kt   text eol=lf
+*.kts  text eol=lf
+*.java text eol=lf
+*.toml text eol=lf
+*.lock text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.md   text eol=lf
+*.json text eol=lf
+*.pro  text eol=lf
+
+# Windows 批处理必须 CRLF，否则 cmd 解析异常
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+# 二进制资产不做行尾转换
+*.so   binary
+*.jar  binary
+*.jks  binary
+*.keystore binary
+*.png  binary
+*.webp binary
+*.zip  binary
+*.apk  binary

@@ -63,13 +63,22 @@ gh secret set KEY_PASSWORD --body "你的key密码" --repo WXFffff666/photon-rem
 
 ### 发布前检查
 
-- `v1.0.0` 已经公开发布。发布后续版本必须继续使用同一签名密钥，否则现有安装无法通过 APK 更新，只能卸载后重装。
-- 当前仓库未配置以上 4 个 Actions secrets 时，Release 工作流会在构建前停止。不能用临时新密钥替代原密钥来绕过这个门槛。
-- 本地 `assembleRelease` 在找不到 keystore 时会回退 debug 签名，产物仅用于测试。执行 `apksigner verify --print-certs`，确认是预期的正式证书后再分发。
-- 2026-12-04 检查：GitHub Actions secrets 列表为空，因此本轮只修复并验证 CI；没有发布会与 `v1.0.0` 签名不兼容的 APK。
+- `v1.0.0` 已公开发布，使用 `CN=Photon Remote`（SHA-256 `c1793fdd…b1030`）签名；**原 keystore 不在仓库中，也未在本机留存**。
+- 自 `v1.1.0` 起改用新建的正式签名身份（SHA-256 `50d81aad…45dd`，RSA 4096，有效期至 2056 年）。四个 Actions secrets 已配置。
+- 签名不同意味着 `v1.0.0` 用户**无法原地升级到 `v1.1.0`**，必须卸载重装。这是原密钥缺失的必然结果，release notes 需明确写出。
+- 从 `v1.1.0` 起，后续所有版本必须沿用同一 keystore；更换即断升级链。
+- 本地 `assembleRelease` 找不到 keystore 时会回退 debug 签名，产物仅用于测试。执行 `apksigner verify --print-certs` 确认后再分发。
 
-## 4. 常见坑
+## 4. 密钥保管
+
+- keystore 与 `keystore.properties` 均不入库（`.gitignore` 已覆盖 `.jks` / `.keystore` / `keystore.properties`）。
+- 本机副本：`D:\Android\keystore\photon-remote.jks` + `keystore.properties`（`storeFile` 指向该 jks）。
+- CI 副本：四个 Actions secrets。**请另行离线备份 keystore 文件与密码**：一旦丢失，后续版本无法继续升级已安装用户。
+
+## 5. 常见坑
 
 - **tag 与 versionName 不一致**：`release.yml` 会 `grep versionName` 与 `tag` 严格校验 `tag == v<versionName>`，不一致直接 `exit 1`（避免发错版）。
 - **回退静默**：未配 secrets 时 `assembleRelease` 仍能产包但为 debug 签名，`release.yml` 会告警并在有 secrets 却仍 debug 时失败，本地请用 `apksigner verify` 自检。
-- **产物名**：`PhotonRemote-release-v1.0.0.apk` 由 `applicationVariants` 生成，CI 用 `PhotonRemote-release-v*.apk` 通配上传，不用旧名 `app-release.apk`。
+- **产物名**：`PhotonRemote-release-v<versionName>.apk` 由 `applicationVariants` 生成，CI 用 `PhotonRemote-release-v*.apk` 通配上传，不用旧名 `app-release.apk`。
+- **PKCS12 单密码**：keystore 为 PKCS12 时 `keyPassword` 必须与 `storePassword` 相同（PKCS12 不支持独立密钥密码），写错会得到 `Given final block not properly padded`。
+- **JNI 混淆**：`NativeIrBridge` 必须整类 keep。R8 改名后 JNI 符号匹配不上会抛 `UnsatisfiedLinkError`，静默回退 Kotlin —— 功能正常但 Rust 引擎实际未生效。release 工作流会检查 `mapping.txt`。

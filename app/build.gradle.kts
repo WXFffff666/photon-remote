@@ -13,13 +13,14 @@ plugins {
 android {
     namespace = "com.photon.remote"
     compileSdk = 36
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.photon.remote"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // release 签名配置：兼容本地与 CI。
@@ -98,6 +99,114 @@ android {
             apkOutput.outputFileName = apkName
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Rust 红外引擎（native/ir-core）
+//
+// 两套产物，职责不同：
+//  1. Android ABI（arm64-v8a / armeabi-v7a）→ 打进 APK 的 jniLibs，供真机 JNI 调用
+//  2. Host（Windows .dll / Linux .so）→ 供 JVM 单测直接加载，做 Rust↔Kotlin 逐字节比对
+//
+// 没有 Rust 工具链时构建会失败而非静默降级：产物里若缺 .so，APK 仍能装但发码静默回退，
+// 这种"看起来成功了"的状态比构建失败更难发现。
+// ---------------------------------------------------------------------------
+val rustCrateDir = rootProject.file("native/ir-core")
+val rustJniOutDir = layout.buildDirectory.dir("rustJniLibs")
+val rustHostOutDir = layout.buildDirectory.dir("rustHostLib")
+val ndkVersionForRust = "27.2.12479018"
+val rustAndroidAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+
+fun cargoExecutable(): File {
+    val home = System.getenv("CARGO_HOME")?.takeIf { it.isNotBlank() }
+        ?: "${System.getProperty("user.home")}/.cargo"
+    val exe = if (System.getProperty("os.name").startsWith("Windows", true)) "cargo.exe" else "cargo"
+    return File(home, "bin/$exe")
+}
+
+/** 解析 Android SDK 目录：环境变量优先，其次 local.properties 的 sdk.dir。 */
+fun androidSdkDir(): File {
+    val candidates = mutableListOf<String>()
+    System.getenv("ANDROID_HOME")?.let { if (it.trim().isNotEmpty()) candidates.add(it) }
+    System.getenv("ANDROID_SDK_ROOT")?.let { if (it.trim().isNotEmpty()) candidates.add(it) }
+    // local.properties 是 AGP 的标准配置位置，findProperty 读不到它，需自行解析
+    val localProps = rootProject.file("local.properties")
+    if (localProps.exists()) {
+        val props = Properties()
+        localProps.inputStream().use { props.load(it) }
+        props.getProperty("sdk.dir")?.let { if (it.trim().isNotEmpty()) candidates.add(it) }
+    }
+    return candidates.map { File(it) }.firstOrNull { File(it, "platforms").exists() }
+        ?: error(
+            "未找到 Android SDK：请设置 ANDROID_HOME，或在 local.properties 写 sdk.dir=...（候选：$candidates）",
+        )
+}
+
+fun ndkDir(): File {
+    val ndk = File(androidSdkDir(), "ndk/$ndkVersionForRust")
+    require(ndk.exists()) {
+        "未找到 Android NDK $ndkVersionForRust：${ndk.absolutePath}（sdkmanager --install \"ndk;$ndkVersionForRust\"）"
+    }
+    return ndk
+}
+
+/** Host 动态库文件名（供 JVM 单测 System.loadLibrary 查找）。 */
+val hostLibName = when {
+    System.getProperty("os.name").startsWith("Windows", true) -> "photon_ir_core.dll"
+    System.getProperty("os.name").startsWith("Mac", true) -> "libphoton_ir_core.dylib"
+    else -> "libphoton_ir_core.so"
+}
+
+val buildRustHost by tasks.registering(Exec::class) {
+    group = "rust"
+    description = "构建 host 版 Rust 红外引擎（供 JVM 单测比对）"
+    workingDir(rustCrateDir)
+    val cargo = cargoExecutable()
+    executable(cargo.absolutePath)
+    args("build", "--locked", "--lib")
+    inputs.dir(rustCrateDir.resolve("src"))
+    inputs.files(rustCrateDir.resolve("Cargo.toml"), rustCrateDir.resolve("Cargo.lock"))
+    outputs.file(rustCrateDir.resolve("target/debug").resolve(hostLibName))
+    // 让单元测试通过 java.library.path 找到它
+    doFirst { logger.lifecycle("cargo: ${cargo.absolutePath}") }
+}
+
+val rustAndroidTask by tasks.registering(Exec::class) {
+    group = "rust"
+    description = "交叉编译 Rust 红外引擎到 Android ABI 并输出到 jniLibs"
+    workingDir(rustCrateDir)
+    val cargo = cargoExecutable()
+    executable(cargo.absolutePath)
+    val outDir = rustJniOutDir.get().asFile
+    val targetArgs = rustAndroidAbis.flatMap { listOf("-t", it) }
+    args(
+        buildList {
+            add("ndk")
+            addAll(targetArgs)
+            addAll(listOf("-P", "24", "-o", outDir.absolutePath, "build", "--locked", "--release", "--lib"))
+        },
+    )
+    environment("ANDROID_NDK_HOME", ndkDir().absolutePath)
+    environment("ANDROID_HOME", ndkDir().parentFile.parentFile.absolutePath)
+    inputs.dir(rustCrateDir.resolve("src"))
+    inputs.files(rustCrateDir.resolve("Cargo.toml"), rustCrateDir.resolve("Cargo.lock"))
+    outputs.dir(outDir)
+}
+
+android.sourceSets.getByName("main").jniLibs.srcDir(rustJniOutDir)
+
+// 只有 debug/release 的主 APK 需要 .so；unit test 变体不需要，避免无谓交叉编译
+tasks.matching { it.name == "mergeDebugJniLibFolders" || it.name == "mergeReleaseJniLibFolders" }
+    .configureEach { dependsOn(rustAndroidTask) }
+
+// JVM 单测：先出 host 库，并把它放进 java.library.path
+tasks.withType<Test>().configureEach {
+    dependsOn(buildRustHost)
+    val hostDir = rustCrateDir.resolve("target/debug").absolutePath
+    systemProperty(
+        "java.library.path",
+        listOf(hostDir, System.getProperty("java.library.path")).joinToString(File.pathSeparator),
+    )
 }
 
 // Room schema 导出目录（KSP 生成 database schema JSON，验收项：schema 目录生成）

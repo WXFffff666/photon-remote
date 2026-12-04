@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.photon.remote.PhotonApplication
+import com.photon.remote.ir.nativecore.NativeIrBridge
 import com.photon.remote.ui.theme.AccentSeeds
 import com.photon.remote.viewmodel.SettingsViewModel
 
@@ -272,10 +273,20 @@ private fun AccentSwatch(color: Color, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 关于：版本 + irdb 出处声明 + MIT + IREXT/Flipper 致谢 + 开源地址 */
+/** 关于：版本 + Rust 引擎状态 + irdb 出处声明 + MIT + IREXT/Flipper 致谢 + 开源地址 */
 @Composable
 private fun AboutSection(versionName: String) {
     AboutRow("版本", "v$versionName")
+    // Rust 引擎状态：让"重构是否真的生效"对用户与排障可见，
+    // 而不是隐藏在一条 UnsatisfiedLinkError 里静默回退。
+    AboutRow(
+        "红外引擎",
+        if (NativeIrBridge.isAvailable) {
+            "Rust core v${NativeIrBridge.coreVersion()}"
+        } else {
+            "Kotlin 回退（${NativeIrBridge.unavailableReason ?: "原生库未加载"}）"
+        },
+    )
     AboutRow("许可证", "MIT License（Copyright © 2026 Photon Remote contributors）")
     AboutRow("开源项目", "photon-remote")
     Text(
