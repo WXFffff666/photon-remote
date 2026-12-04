@@ -13,12 +13,12 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 # JNI 绑定仅用于 Android 侧的 Thin wrapper；纯逻辑模块不依赖它。
 [target.'cfg(target_os = "android")'.dependencies]
-jni = "0.21.1"
+jni = "0.22.4"
 
 # 主机（Windows/Linux）构建同样导出 JNI 符号，供 JVM 单测直接加载真实 Rust 波形。
 # 见 src/jni_bridge.rs 与 app/src/test/.../RustProtocolParityTest.kt
 [target.'cfg(not(target_os = "android"))'.dependencies]
-jni = "0.21.1"
+jni = "0.22.4"
 
 [profile.release]
 lto = true
