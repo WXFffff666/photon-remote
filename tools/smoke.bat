@@ -42,7 +42,7 @@ echo [smoke] project root=%PROJECT_ROOT%
 REM ---------- 1/6 rust fmt ----------
 echo.
 echo [smoke] == [1/6] cargo fmt --check ==
-pushd "%RUST_DIR%"
+pushd "%PROJECT_ROOT%"
 cargo fmt --check
 if errorlevel 1 (
     echo [smoke] [FAIL] cargo fmt --check failed. Run: cargo fmt

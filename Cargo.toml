@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["native/ir-core"]
+
+# Photon Remote 的 Rust 工作区。
+#
+# 用 workspace 而不仅是单 crate，是为了让仓库根目录也能直接跑 cargo：
+#  CI 的 Rust 工具链安装步骤与 IDE / rust-analyzer 都会在仓库根执行 cargo，
+#  根目录没有 Cargo.toml 时报 "could not find `Cargo.toml`"。
+#
+# 产物目录由 CARGO_TARGET_DIR 统一指向 app/build/rust-target（见 app/build.gradle.kts），
+# 避免源码树里出现多份 target。
