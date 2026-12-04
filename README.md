@@ -95,23 +95,16 @@
 
 ## 截图
 
-> UI 正在开发中，以下为预留截图位，界面完成后将在此补充。
+> 以下均为真机流程实拍（Android 15 x86_64 模拟器，v1.2.1 debug 构建）。
+> 添加设备 → 选型号 → 测试发码 → 保存 → 遥控器，全流程可复现。
+
+| 首页（空态） | 添加设备向导 | 测试遥控器 |
+|---|---|---|
+| ![首页空态](docs/screenshots/home-empty.png) | ![选择设备类型](docs/screenshots/add-device.png) | ![测试发码](docs/screenshots/test-remote.png) |
+
+**遥控器主界面**（电源 / 静音 / D-pad / 返回 / 菜单 / 输入源 / 音量 / 频道 / 数字键盘）：
 
 ![遥控器主界面](docs/screenshots/remote-screen.png)
-
-<!-- TODO: UI 完成后替换为真实截图：遥控器主界面（电源键/方向键/数字键盘） -->
-
-![添加设备向导](docs/screenshots/add-device.png)
-
-<!-- TODO: UI 完成后替换为真实截图：添加设备向导（设备类型/品牌/省市运营商/型号测试） -->
-
-![空调控制面板](docs/screenshots/ac-panel.png)
-
-<!-- TODO: UI 完成后替换为真实截图：空调面板（温度/模式/风速） -->
-
-![首页设备列表](docs/screenshots/home-screen.png)
-
-<!-- TODO: UI 完成后替换为真实截图：首页设备卡片网格 -->
 
 ---
 

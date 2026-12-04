@@ -9,6 +9,40 @@
 
 ---
 
+## 补记：v1.2.1 设备端实测（2026-12-04）
+
+环境：Android 15 x86_64 模拟器（API 35，pixel_6）。软件链路首次在真实 Android
+运行时上走通，此前所有"UI 已完成"的结论都只来自编译通过 + JVM 测试。
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| App 冷启动 | 930ms 进首页，无异常 | logcat |
+| 首页空态 | 引导文案 + 搜索框 + 底部导航正常 | `docs/screenshots/home-empty.png` |
+| 向导 · 选设备类型 | 8 类卡片，点击高亮 | `docs/screenshots/add-device.png` |
+| 向导 · 翻页 | "下一步"出现并可推进（v1.2.1 修复） | 截图 |
+| 向导 · 选品牌 | IREXT 列表加载；搜 "Samsung" 精确命中"三星 SAMSUNG" | 截图 |
+| 向导 · 选型号 | Samsung 5 个码组正常列出 | 截图 |
+| 向导 · 测试页 | 电源/音量测试键、名称预填、保存/换码组齐全 | `docs/screenshots/test-remote.png` |
+| 保存设备 | 首页出现"三星 · konka_kk_y261_remote_tv_030" | 截图 |
+| 遥控器页 | 电源/静音/D-pad/返回/菜单/输入源/音量/频道/数字键全部渲染 | `docs/screenshots/remote-screen.png` |
+| 按键发码 | 无异常、无崩溃（无红外硬件时按设计静默失败） | logcat |
+| 无 IREXT so 降级 | x86 上 `libirdecode.so` 加载失败 → 降级协议编码器，不崩溃 | logcat |
+
+### v1.2.1 修掉的两个真实缺陷
+
+1. **向导死锁**：`AddDeviceViewModel.pageCount` 曾是普通 getter，Compose 不重组，
+   选完设备类型后"下一步"按钮**根本不渲染** —— App 装好后无法添加任何遥控器。
+2. **键盘遮挡**：品牌搜索框聚焦后 IME inset 达 901px，底部"下一步"被顶到屏幕外，
+   点击被键盘吞掉（实测必须先按返回键收键盘才能翻页）。
+
+### 仍然只能待真机硬件确认
+
+- 内置红外发码（模拟器无 ConsumerIrManager）
+- 音频转红外适配器实际接收效果
+- USB dongle 字节序与握手（RLE 帧格式仍标 TODO）
+
+---
+
 ## 清单总览
 
 | 状态 | 数量 | 项 |
