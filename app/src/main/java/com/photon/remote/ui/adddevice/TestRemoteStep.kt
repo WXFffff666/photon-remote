@@ -156,9 +156,10 @@ fun TestRemoteStep(viewModel: AddDeviceViewModel) {
             modifier = Modifier.fillMaxWidth(),
         ) { Text("换一个码组") }
 
-        // 4b：无匹配降级入口（暴力找码 UI 后续 Todo 35 接入，先文字提示）
+        // 4b：无匹配降级入口。暴力找码页已实现，入口在「设置 → 码库工具 → 暴力找码」。
+        // 早期文案写的是"后续版本提供"，与事实不符 —— 功能早就写好了，只是当时没有入口。
         Text(
-            "没有效果？试试「暴力找码」功能（后续版本提供）",
+            "没有效果？可到「设置 → 码库工具 → 暴力找码」按协议逐码试发",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 16.dp),

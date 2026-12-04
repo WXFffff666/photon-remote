@@ -52,7 +52,7 @@ import kotlinx.coroutines.flow.first
  *   remote/{deviceId}       遥控器页（deviceId = LongType）
  *   acpanel/{deviceId}      空调面板（deviceId = LongType）
  *   layoutEditor/{deviceId} 自定义布局编辑器（Todo 32 装配）
- *   macro / macroEdit/{id?} 宏列表 / 宏编辑（id 缺省 = 新建）
+ *   macro / macroEdit/{id} 宏列表 / 宏编辑（id = -1 新建）
  *   importExport / finder / settings
  *
  * NavigationSuiteScaffold 按窗口宽度自动切换：Compact/Medium = 底部导航栏，
@@ -61,6 +61,16 @@ import kotlinx.coroutines.flow.first
  * （选中即显示不跳页，Todo 37）。
  * [initialDeviceId]：桌面快捷方式直达（Todo 39，MainActivity intent extra deviceId）。
  */
+
+/**
+ * 新建宏的哨兵 id。
+ *
+ * 导航路由声明为 `macroEdit/{id}`，`navigate` 必须给出完整的路径段。
+ * 若省略成裸 `macroEdit`，Navigation 匹配失败并抛
+ * `Navigation destination that matches route macroEdit cannot be found` —— 实测必崩。
+ */
+private const val NEW_MACRO_ID = -1L
+
 @OptIn(
     ExperimentalMaterial3Api::class,
     ExperimentalMaterial3AdaptiveApi::class,
@@ -111,7 +121,7 @@ fun PhotonNavHost(initialDeviceId: Long? = null) {
             item(
                 icon = { Icon(Icons.Rounded.PlayArrow, contentDescription = "宏") },
                 label = { Text("宏") },
-                selected = currentRoute == "macro" || currentRoute?.startsWith("macroEdit") == true,
+                selected = currentRoute == "macro" || currentRoute?.startsWith("macroEdit/") == true,
                 onClick = { navController.navigateToTab("macro") },
             )
             // 设置
@@ -161,9 +171,14 @@ fun PhotonNavHost(initialDeviceId: Long? = null) {
                 route = "remote/{deviceId}",
                 arguments = listOf(navArgument("deviceId") { type = NavType.LongType }),
             ) { entry ->
+                val deviceId = entry.arguments?.getLong("deviceId") ?: 0L
                 RemoteScreen(
-                    deviceId = entry.arguments?.getLong("deviceId") ?: 0L,
+                    deviceId = deviceId,
                     onBack = { navController.popBackStack() },
+                    // 必须显式传入：RemoteScreen 的 onEditLayout 默认值是 null，
+                    // 而顶栏的 Tune 图标只在非 null 时渲染。漏传 = 自定义布局编辑器
+                    // 永远无法进入（路由与 LayoutEditorRoute 都写好了，用户却点不到）。
+                    onEditLayout = { navController.navigate("layoutEditor/$deviceId") },
                 )
             }
 
@@ -192,20 +207,25 @@ fun PhotonNavHost(initialDeviceId: Long? = null) {
             // 宏列表（底部导航项）
             composable("macro") {
                 MacroListScreen(
-                    onCreateClick = { navController.navigate("macroEdit") },
+                    // 必须走 "macroEdit/-1" 而不是裸 "macroEdit"：
+                    // 路由声明是 "macroEdit/{id}"，Navigator 匹配的是**完整路径**。
+                    // 省略参数段会让 Navigation 抛
+                    // "Navigation destination that matches route macroEdit cannot be found"
+                    // —— 实测点"新建宏"必崩。
+                    onCreateClick = { navController.navigate("macroEdit/$NEW_MACRO_ID") },
                     onEditClick = { id -> navController.navigate("macroEdit/$id") },
                 )
             }
 
-            // 宏编辑（新建 id 缺省；编辑 id 为宏 id，LongType 可选参数）
+            // 宏编辑（新建 id = -1；编辑 id 为宏 id）
             composable(
-                route = "macroEdit/{id?}",
+                route = "macroEdit/{id}",
                 arguments = listOf(navArgument("id") {
                     type = NavType.LongType
-                    defaultValue = -1L
+                    defaultValue = NEW_MACRO_ID
                 }),
             ) { entry ->
-                val id = entry.arguments?.getLong("id") ?: -1L
+                val id = entry.arguments?.getLong("id") ?: NEW_MACRO_ID
                 MacroEditScreen(
                     macroId = id.takeIf { it > 0 },
                     onBack = { navController.popBackStack() },
@@ -224,7 +244,12 @@ fun PhotonNavHost(initialDeviceId: Long? = null) {
 
             // 设置：主题/强调色/发射路径/音频/关于（Todo 36）
             composable("settings") {
-                SettingsScreen()
+                SettingsScreen(
+                    // 这两个页面的路由与 UI 早已存在，但此前没有任何入口可达 ——
+                    // 导入导出 / 暴力找码对用户等于不存在。入口放在设置的"码库工具"分组。
+                    onOpenImportExport = { navController.navigate("importExport") },
+                    onOpenFinder = { navController.navigate("finder") },
+                )
             }
         }
     }

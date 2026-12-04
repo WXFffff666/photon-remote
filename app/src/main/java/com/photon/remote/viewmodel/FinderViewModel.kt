@@ -84,6 +84,17 @@ class FinderViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---------- 输入 ----------
 
+    /**
+     * 首次进入页面即算出候选数。
+     *
+     * 没有这段 init 时，`candidateCount` 停留在默认值 0L，页面显示"候选数：0"
+     * —— 用户看到的是"这个功能什么都没得找"，只有手动改一次协议或前缀才刷新。
+     * 实测真机确实如此（截图见 docs/qa-checklist.md）。
+     */
+    init {
+        refreshCandidateInfo()
+    }
+
     /** 切换协议（运行中忽略） */
     fun selectProtocol(protocol: ProtocolType) {
         if (_state.value.running) return

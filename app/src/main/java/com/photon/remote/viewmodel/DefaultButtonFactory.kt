@@ -37,17 +37,76 @@ object DefaultButtonFactory {
             irdbButtons(device, irdbParser)
         }
 
-    /** IREXT 默认按键（电源圆形，其余圆角矩形） */
+    /**
+     * IREXT 默认按键（电源圆形，其余圆角矩形）。
+     *
+     * `col/row` 必须给出真实坐标：布局编辑器直接按这两个字段摆放按键，
+     * 全留 0 会让 24 个键叠在同一个格子里（真机实测：编辑器里只看得到一个"9"）。
+     * 坐标由 [gridPositionOf] 按标准遥控器版式计算。
+     */
     private fun irextButton(
         deviceId: Long, keyId: String, label: String, order: Int, keyCode: Int, codeRef: String,
-    ): RemoteButton = RemoteButton(
-        deviceId = deviceId,
-        keyId = keyId,
-        label = label,
-        actionJson = ButtonAction.IrextKey(keyCode, codeRef).toJson(),
-        order = order,
-        shape = if (keyId == "POWER") ButtonShape.CIRCLE else ButtonShape.ROUNDED,
-    )
+    ): RemoteButton {
+        val (col, row) = gridPositionOf(keyId)
+        return RemoteButton(
+            deviceId = deviceId,
+            keyId = keyId,
+            label = label,
+            actionJson = ButtonAction.IrextKey(keyCode, codeRef).toJson(),
+            order = order,
+            col = col,
+            row = row,
+            shape = if (keyId == "POWER") ButtonShape.CIRCLE else ButtonShape.ROUNDED,
+        )
+    }
+
+    /**
+     * 标准遥控器版式（6 列网格）→ (col, row)。
+     *
+     * 布局约定：
+     * - 第 0 行：电源(col 0) / 静音(col 5)
+     * - 第 1-3 行：D-pad 十字（UP/LEFT/OK/RIGHT/DOWN）居中在 col 2-3
+     * - 第 4 行：返回 / 菜单 / 输入源
+     * - 第 6-9 行：左列音量+/-，右列频道+/-
+     * - 第 11-12 行：数字 0-9 三列排布
+     */
+    private fun gridPositionOf(keyId: String): Pair<Int, Int> = when (keyId) {
+        "POWER" -> 0 to 0
+        "MUTE" -> 5 to 0
+
+        "UP" -> 2 to 1
+        "LEFT" -> 1 to 2
+        "OK" -> 2 to 2
+        "RIGHT" -> 3 to 2
+        "DOWN" -> 2 to 3
+
+        "BACK" -> 1 to 4
+        "MENU" -> 2 to 4
+        "INPUT" -> 3 to 4
+
+        "VOL_UP" -> 1 to 6
+        "VOL_DOWN" -> 1 to 7
+        "CH_UP" -> 3 to 6
+        "CH_DOWN" -> 3 to 7
+
+        "NUM_1" -> 0 to 11
+        "NUM_2" -> 1 to 11
+        "NUM_3" -> 2 to 11
+        "NUM_4" -> 0 to 12
+        "NUM_5" -> 1 to 12
+        "NUM_6" -> 2 to 12
+        "NUM_7" -> 0 to 13
+        "NUM_8" -> 1 to 13
+        "NUM_9" -> 2 to 13
+        "NUM_0" -> 1 to 14
+
+        // 未知键（irdb 的额外功能键）：按 order 兜底排到末尾，避免与已知键重叠
+        else -> {
+            val idx = COMMON_KEY_ORDER.indexOfFirst { it.first == keyId }
+            val fallback = if (idx >= 0) idx else 0
+            (fallback % 3) to (16 + fallback / 3)
+        }
+    }
 
     /** IRDB 默认按键：解析 CSV 按功能名映射到标准键位，首个命中优先；协议映射不了的键跳过 */
     private fun irdbButtons(device: Device, irdbParser: IrdbCsvParser): List<RemoteButton> {
@@ -73,12 +132,16 @@ object DefaultButtonFactory {
         return sequence.mapNotNull { keyId ->
             val code = picked[keyId] ?: return@mapNotNull null
             val hex = IrdbHexConverter.toHex(code) ?: return@mapNotNull null   // UNKNOWN 协议跳过
+            val (col, row) = gridPositionOf(keyId)
             RemoteButton(
                 deviceId = device.id,
                 keyId = keyId,
                 label = if (keyId == "POWER") "电源" else code.functionName.trim(),
                 actionJson = ButtonAction.SendProtocol(code.mappedProtocol!!, hex).toJson(),
                 order = sequence.indexOf(keyId),
+                // 与 IREXT 同一套网格坐标：否则布局编辑器里按键会全部叠在 (0,0)
+                col = col,
+                row = row,
                 shape = if (keyId == "POWER") ButtonShape.CIRCLE else ButtonShape.ROUNDED,
             )
         }

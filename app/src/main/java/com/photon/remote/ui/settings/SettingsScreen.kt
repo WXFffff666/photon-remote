@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -60,7 +61,12 @@ import com.photon.remote.viewmodel.SettingsViewModel
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(
+    // 码库工具入口（导入导出 / 暴力找码）。用回调而非直接持有 NavController，
+    // 保持 UI 层与导航实现解耦，也便于预览与测试。
+    onOpenImportExport: () -> Unit = {},
+    onOpenFinder: () -> Unit = {},
+) {
     val app = LocalContext.current.applicationContext as PhotonApplication
     val viewModel: SettingsViewModel = viewModel(factory = app.container.settingsViewModelFactory)
 
@@ -172,6 +178,25 @@ fun SettingsScreen() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+
+            // ---------- 码库工具（导入导出 / 暴力找码） ----------
+            // 这两个页面此前只有路由、没有入口：UI 与 ViewModel 都写好了，用户却点不到。
+            // 放在设置页作为"码库相关工具"最自然，比塞进底部导航更合适（它们是低频操作）。
+            item {
+                SettingsCard(title = "码库工具") {
+                    NavRow(
+                        label = "导入 / 导出",
+                        hint = "Flipper .ir / LIRC .conf 导入，JSON 全量备份",
+                        onClick = onOpenImportExport,
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    NavRow(
+                        label = "暴力找码",
+                        hint = "按协议 + 前缀逐个试码，设备有响应即为命中",
+                        onClick = onOpenFinder,
                     )
                 }
             }
@@ -324,7 +349,33 @@ private fun AboutSection(versionName: String) {
     AboutRow("Flipper IRDB", "导入兼容 Flipper IRDB（MIT）：https://github.com/Lucaslhm/Flipper-IRDB")
 }
 
-/** 关于页键值行（值超长省略号） */
+/** 可点击的导航行：主标题 + 说明 + 右侧箭头 */
+@Composable
+private fun NavRow(label: String, hint: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** 设置页键值行（值超长省略号） */
 @Composable
 private fun AboutRow(label: String, value: String) {
     Row(

@@ -201,9 +201,9 @@ fun ModelStep(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("该品牌暂无匹配的码组", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
-                    // 4b：无匹配入口（暴力找码 UI 后续 Todo 35 接入，先文字提示）
+                    // 4b：无匹配降级指引（暴力找码页已实现，入口在「设置 → 码库工具」）
                     Text(
-                        "未找到？可尝试「暴力找码」或「手动添加按键」（即将推出）",
+                        "未找到？可到「设置 → 码库工具 → 暴力找码」按协议逐码试发",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -237,9 +237,9 @@ fun ModelStep(
                     }
                 }
             }
-            // 4b：无匹配入口提示（暴力找码 UI 后续 Todo 35 接入）
+            // 4b：无匹配降级指引（同上）
             Text(
-                "没有匹配的型号？试试「暴力找码」（后续版本提供）",
+                "没有匹配的型号？可到「设置 → 码库工具 → 暴力找码」试发",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
