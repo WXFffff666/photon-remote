@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.photon.remote.data.model.CodeSource
@@ -118,6 +122,9 @@ fun BrandStep(
     val filtered = brands.filter {
         query.isBlank() || it.displayName.contains(query.trim(), ignoreCase = true)
     }
+    // 键盘会遮住底部"下一步"按钮（实测 IME inset 达 901px，按钮被顶到键盘下方）。
+    // 选中品牌即视为搜索完成：主动清焦点收起键盘，否则用户搜完品牌后点不到下一步。
+    val focusManager = LocalFocusManager.current
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         OutlinedTextField(
             value = query,
@@ -127,6 +134,8 @@ fun BrandStep(
             leadingIcon = { Icon(Icons.Rounded.ManageSearch, null) },
             singleLine = true,
             shape = RoundedCornerShape(24.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
         )
         Spacer(Modifier.height(12.dp))
         if (filtered.isEmpty()) {
@@ -147,7 +156,11 @@ fun BrandStep(
                         else MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelect(brand) },
+                            .clickable {
+                                // 选中即收起键盘，避免遮挡底部按钮
+                                focusManager.clearFocus()
+                                onSelect(brand)
+                            },
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

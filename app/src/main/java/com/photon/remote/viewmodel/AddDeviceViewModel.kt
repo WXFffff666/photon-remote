@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import net.irext.decode.sdk.utils.Constants
@@ -118,12 +119,26 @@ class AddDeviceViewModel(
      * 分页数：未选类型 1 页；机顶盒 5 页（类型/品牌/地区/型号/测试）；
      * 其余 4 页（类型/品牌/型号/测试）。
      */
-    val pageCount: Int
-        get() = when {
-            selectedType.value == null -> 1
-            selectedType.value == DeviceType.STB -> 5
-            else -> 4
+    /**
+     * 向导总页数（随 [selectedType] 变化，必须作为 StateFlow 供 UI 订阅）。
+     *
+     * 曾经是普通 getter，导致一个致命导航缺陷：`rememberPagerState(pageCount = { ... })`
+     * 与 bottomBar 里的 `currentPage < pageCount - 1` 都不会因 `selectedType` 变化而重组，
+     * 于是选了设备类型后仍停留在"只有 1 页"的世界里 —— **"下一步"按钮根本不渲染**，
+     * 用户永远走不到选品牌。改成 StateFlow 后，UI 的 collectAsState 会驱动重组。
+     */
+    val pageCount: StateFlow<Int> = selectedType
+        .map { type ->
+            when (type) {
+                null -> 1
+                DeviceType.STB -> 5
+                else -> 4
+            }
         }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 1)
+
+    /** 同步读取当前页数（供 VM 内部逻辑使用，避免 .value 到处写）。 */
+    private val pageCountNow: Int get() = pageCount.value
 
     /** 是否为机顶盒（决定是否有地区分页） */
     val isStbAreaStep: Boolean
@@ -253,7 +268,7 @@ class AddDeviceViewModel(
 
     /** 下一步（末页不可再进） */
     fun nextPage() {
-        if (currentPage.value < pageCount - 1) currentPage.value += 1
+        if (currentPage.value < pageCountNow - 1) currentPage.value += 1
     }
 
     /** 当前页是否满足"下一步"条件（底部按钮使能） */
@@ -267,7 +282,7 @@ class AddDeviceViewModel(
 
     /** 设置当前页（分页器回同步；仅接受合法值） */
     fun setPage(page: Int) {
-        if (page in 0 until pageCount && page != currentPage.value) currentPage.value = page
+        if (page in 0 until pageCountNow && page != currentPage.value) currentPage.value = page
     }
 
     /** 更新设备名 */

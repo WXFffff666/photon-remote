@@ -310,4 +310,49 @@ class AddDeviceViewModelTest {
 
         assertEquals("设备名留空应默认用品牌中文名", "先锋", captured.get()?.name)
     }
+
+    // ---------- 向导页数（回归：pageCount 曾是普通 getter 导致"下一步"永不渲染） ----------
+
+    /**
+     * 回归测试：pageCount 必须是可观察的 StateFlow。
+     *
+     * 曾经的实现是 `val pageCount: Int get() = ...`。Compose 侧
+     * `rememberPagerState(pageCount = { viewModel.pageCount })` 与
+     * `if (currentPage < viewModel.pageCount - 1)` 都不会因 selectedType 变化而重组，
+     * 结果选完设备类型后仍停留在"只有 1 页"，**"下一步"按钮根本不渲染** ——
+     * 用户在真机上点完电视类型就卡死，永远到不了选品牌。
+     *
+     * 这个 bug 不会被任何"点击后状态正确"的测试抓到（VM 的值一直是对的），
+     * 它只在 Compose 重组层面暴露，因此这里断言 pageCount 的响应性与取值。
+     */
+    @Test
+    fun pageCount_随设备类型变化且可观察() {
+        assertEquals("未选类型只有 1 页", 1, vm.pageCount.value)
+
+        vm.selectType(DeviceType.TV)
+        awaitNextEnabled()
+        assertEquals("普通设备应为 4 页", 4, vm.pageCount.value)
+
+        vm.selectType(DeviceType.STB)
+        awaitNextEnabled()
+        assertEquals("机顶盒应多一个地区页 = 5 页", 5, vm.pageCount.value)
+
+        // 换回普通设备，页数必须回落（否则"下一步"会指向不存在的页）
+        vm.selectType(DeviceType.AC)
+        awaitNextEnabled()
+        assertEquals("换回普通设备应回落到 4 页", 4, vm.pageCount.value)
+    }
+
+    /** 选完类型后必须能推进到第 1 页（品牌页），这是真机上卡死的具体位置 */
+    @Test
+    fun pageCount_选类型后可推进到品牌页() {
+        vm.selectType(DeviceType.TV)
+        awaitNextEnabled()
+        assertEquals(0, vm.currentPage.value)
+        assertTrue("第 0 页选完类型应允许下一步", vm.nextEnabled.value)
+
+        vm.nextPage()
+        awaitNextEnabled()
+        assertEquals("应推进到品牌页", 1, vm.currentPage.value)
+    }
 }

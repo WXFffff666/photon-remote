@@ -70,12 +70,14 @@ fun AddDeviceScreen(
         )
     }
     val currentPage by viewModel.currentPage.collectAsState()
+    // pageCount 必须订阅：选设备类型后页数从 1 变 4/5，不订阅则"下一步"永远不渲染
+    val pageCount by viewModel.pageCount.collectAsState()
     val selectedType by viewModel.selectedType.collectAsState()
     val selectedBrand by viewModel.selectedBrand.collectAsState()
     val brandHasAreas by viewModel.brandHasAreas.collectAsState()
     val savedId by viewModel.savedDeviceId.collectAsState()
 
-    val pagerState = rememberPagerState(pageCount = { viewModel.pageCount })
+    val pagerState = rememberPagerState(pageCount = { pageCount })
 
     // FIX-2：STB 品牌无地区数据 → 仅自动跳过地区页一次（置 areaAutoSkipped），
     // 避免用户从型号页按"上一步"回地区页时被再次自动弹回、无法返回品牌页。
@@ -114,7 +116,7 @@ fun AddDeviceScreen(
                         Text(stepTitle(viewModel, currentPage), style = MaterialTheme.typography.titleMedium)
                         // 步骤圆点指示器
                         Row {
-                            repeat(viewModel.pageCount) { i ->
+                            repeat(pageCount) { i ->
                                 StepDot(active = i == currentPage, done = i < currentPage)
                             }
                         }
@@ -135,7 +137,7 @@ fun AddDeviceScreen(
                         enabled = currentPage > 0,
                     ) { Text("上一步") }
                     Spacer(Modifier.weight(1f))
-                    if (currentPage < viewModel.pageCount - 1) {
+                    if (currentPage < pageCount - 1) {
                         // FIX-1：按钮在 bottomBar 作用域内 collectAsState 收集
                         // nextEnabled（combine 推导的实时 StateFlow），选品牌/型号/
                         // 运营商后 enabled 立即重合成刷新，不再读取静态函数值。
