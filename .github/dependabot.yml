@@ -1,7 +1,8 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directory: "/native/ir-core"
+    # workspace 根目录（Cargo.toml / Cargo.lock 在根，成员为 native/ir-core）
+    directory: "/"
     schedule:
       interval: weekly
       day: monday
