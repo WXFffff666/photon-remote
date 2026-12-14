@@ -42,6 +42,9 @@ jobs:
           fi
           echo "Resolved tag: $(cat $GITHUB_OUTPUT)"
 
+      - name: Checkout resolved tag
+        run: git checkout --force "refs/tags/${{ steps.tag.outputs.tag }}"
+
       - name: Validate tag format
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
@@ -79,7 +82,6 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           cache-read-only: false
 
       - name: Set up Rust
@@ -94,8 +96,10 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            native/ir-core/target
-          key: cargo-release-${{ runner.os }}-${{ hashFiles('native/ir-core/Cargo.lock') }}
+            ~/.cargo/bin/cargo-ndk
+            ~/.cargo/bin/cargo-ndk-*
+            app/build/rust-target
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-release-${{ runner.os }}-
 
       - name: Install cargo-ndk
@@ -124,27 +128,22 @@ jobs:
           fi
           echo "::add-mask::$KEYSTORE_PASSWORD"
           echo "::add-mask::$KEY_PASSWORD"
-          # Decode to temp file
+          # Decode keystore to temp file (only /tmp)
           echo "$KEYSTORE_BASE64" | base64 -d > /tmp/photon-remote.jks
-          ls -lh /tmp/photon-remote.jks
-          # keystore.properties 全部候选路径（app/build.gradle.kts 的查找顺序）
+          chmod 600 /tmp/photon-remote.jks
           cat > /tmp/keystore.properties <<EOF
           storeFile=/tmp/photon-remote.jks
           storePassword=$KEYSTORE_PASSWORD
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOF
-          sed 's/storePassword=.*/storePassword=***/; s/keyPassword=.*/keyPassword=***/' /tmp/keystore.properties
-          mkdir -p "D:/Android/keystore" 2>/dev/null || mkdir -p "$GITHUB_WORKSPACE/D:/Android/keystore"
-          cp /tmp/keystore.properties "D:/Android/keystore/keystore.properties" 2>/dev/null || cp /tmp/keystore.properties "$GITHUB_WORKSPACE/D:/Android/keystore/keystore.properties" || true
           cp /tmp/keystore.properties ./keystore.properties
-          cp /tmp/keystore.properties app/keystore.properties
-          mkdir -p /tmp/keystore 2>/dev/null || true
-          cp /tmp/keystore.properties /tmp/keystore/keystore.properties 2>/dev/null || true
-          echo "Keystore injected to all candidate paths"
+          echo "Keystore injected"
 
-      - name: Unit tests (gate, includes Rust↔Kotlin parity)
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+      - name: Unit tests and lint (gate, includes Rust↔Kotlin parity)
+        run: |
+          ./gradlew :app:lintDebug --stacktrace
+          ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Assemble Release
         run: ./gradlew :app:assembleRelease --stacktrace
@@ -180,6 +179,16 @@ jobs:
             exit 1
           fi
           echo "Release signing valid (not debug)"
+
+      - name: Upload mapping and native symbols (if present)
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: |
+            app/build/outputs/mapping/release/mapping.txt
+            app/build/outputs/apk/release/PhotonRemote-release-v*.apk
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Create or update GitHub Release
         env:

@@ -46,7 +46,7 @@ object Necx1Encoder : IrProtocolEncoder {
     override fun encode(hex: String, press: PressKind): IRPattern {
         // 长按重复：NEC 规范短重复帧 = 前导 9000/2250 + 562µs mark，与 hex 无关，不补零
         if (press == PressKind.REPEAT) {
-            return IRPattern(FREQUENCY, intArrayOf(REPEAT_PRE_MARK, REPEAT_PRE_SPACE, TRAIL_MARK))
+            return IRPattern(FREQUENCY, intArrayOf(REPEAT_PRE_MARK, REPEAT_PRE_SPACE, TRAIL_MARK, 1))
         }
 
         val normalized = hex.trim().uppercase().padStart(8, '0')

@@ -19,8 +19,8 @@ android {
         applicationId = "com.photon.remote"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.3.0"
+        versionCode = 6
+        versionName = "1.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // release 签名配置：兼容本地与 CI。
@@ -167,7 +167,7 @@ val buildRustHost by tasks.registering(Exec::class) {
     args("build", "--locked", "--lib")
     environment("CARGO_TARGET_DIR", rustTargetDir.get().asFile.absolutePath)
     inputs.dir(rustCrateDir.resolve("src"))
-    inputs.files(rustCrateDir.resolve("Cargo.toml"), rustCrateDir.resolve("Cargo.lock"))
+    inputs.files(rustCrateDir.resolve("Cargo.toml"), rootProject.file("Cargo.lock"))
     inputs.file(rootProject.file("Cargo.toml"))
     outputs.file(rustTargetDir.map { it.file("debug/$hostLibName") })
 }
@@ -191,7 +191,7 @@ val rustAndroidTask by tasks.registering(Exec::class) {
     environment("ANDROID_NDK_HOME", ndkDir().absolutePath)
     environment("ANDROID_HOME", ndkDir().parentFile.parentFile.absolutePath)
     inputs.dir(rustCrateDir.resolve("src"))
-    inputs.files(rustCrateDir.resolve("Cargo.toml"), rustCrateDir.resolve("Cargo.lock"))
+    inputs.files(rustCrateDir.resolve("Cargo.toml"), rootProject.file("Cargo.lock"))
     inputs.file(rootProject.file("Cargo.toml"))
     outputs.dir(outDir)
 }

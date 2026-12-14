@@ -102,7 +102,10 @@ fun HomeScreen(
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = searchText,
-                onValueChange = viewModel::setSearchQuery,
+                onValueChange = {
+                    searchText = it
+                    viewModel.setSearchQuery(it)
+                },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("搜索品牌 / 型号") },
                 leadingIcon = { Icon(Icons.Rounded.ManageSearch, contentDescription = null) },

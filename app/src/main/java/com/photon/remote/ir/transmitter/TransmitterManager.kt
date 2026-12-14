@@ -34,6 +34,10 @@ class TransmitterManager(
      * 由 IrDispatcher 在后台队列中调用（本方法为 suspend，可直接注入队列）。
      */
     suspend fun transmit(pattern: IRPattern): Boolean {
+        // 音频模式设置联动：1LED=mono、2LED=stereo 反相（每次发送前读取最新设置）
+        (audioIr as? AudioIrTransmitter)?.let { audio ->
+            audio.stereoMode = settingsStore.audioMode.first() == "2LED"
+        }
         val chain = when (settingsStore.transmitterPath.first()) {
             "usb" -> listOf(usbIr, consumerIr, audioIr)      // 手动 USB：优先 USB，不可用降级
             "builtin" -> listOf(consumerIr, usbIr, audioIr)  // 手动内置：优先内置，降级

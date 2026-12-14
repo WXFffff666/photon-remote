@@ -15,9 +15,9 @@ import kotlinx.serialization.json.Json
  * 保存时 Device.layoutId 置为 "custom_json"；layoutJson 为空 = 走默认布局模板。
  */
 
-/** 自定义布局网格：8 列 × 6 行（与 LayoutEditor 画布一致） */
+/** 布局默认网格：8 列 × 15 行（与 DefaultButtonFactory 的坐标 0..14 对齐） */
 const val CUSTOM_GRID_COLS = 8
-const val CUSTOM_GRID_ROWS = 6
+const val CUSTOM_GRID_ROWS = 15
 
 /** 布局 JSON 中的单个按键（与编辑器 EditableKey 字段对应） */
 @Serializable

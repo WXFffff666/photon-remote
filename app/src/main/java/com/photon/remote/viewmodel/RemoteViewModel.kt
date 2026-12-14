@@ -93,6 +93,9 @@ class RemoteViewModel(
         }
     }
 
+    /** 系统发射器/音频路径可用性（任一可用即 true） */
+    fun hasAnyTransmitter(): Boolean = runCatching { transmitter.hasAnyTransmitter() }.getOrDefault(true)
+
     /** 收藏切换（顶部星标） */
     fun toggleFavorite() {
         val d = _device.value ?: return
@@ -119,8 +122,12 @@ class RemoteViewModel(
     /** 整段原子任务：resolve + transmit（resolve 已假定会话 open，见规则 a） */
     private suspend fun sendSync(button: RemoteButton, press: PressKind): Boolean {
         val d = _device.value ?: return false
-        return dispatcher.onQueue {
-            codeResolver.resolve(d, button, press)?.let { transmitter.transmit(it) } ?: false
+        return try {
+            dispatcher.onQueue {
+                codeResolver.resolve(d, button, press)?.let { transmitter.transmit(it) } ?: false
+            }
+        } catch (e: IllegalArgumentException) {
+            false   // 码值/参数非法：按发送失败红闪处理，不让异常逃逸成崩溃
         }
     }
 }

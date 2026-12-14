@@ -10,3 +10,15 @@ members = ["native/ir-core"]
 #
 # 产物目录由 CARGO_TARGET_DIR 统一指向 app/build/rust-target（见 app/build.gradle.kts），
 # 避免源码树里出现多份 target。
+#
+# [profile.release] 必须放在 workspace 根（成员包里的 profile 会被 Cargo 忽略）。
+# 关键约束：**禁止 panic = "abort"** —— JNI 0.22 用 catch_unwind 把 Rust panic
+# 转成 Java IllegalStateException，abort 会让 catch_unwind 失效并终止 App 进程。
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "z"
+strip = "symbols"
+
+[profile.dev]
+panic = "unwind"

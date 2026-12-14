@@ -41,12 +41,12 @@ object NecEncoder : IrProtocolEncoder {
      *
      * @param hex hex 码串：1-8 位十六进制，左补 0 到 32 位；非法字符 / 超过 8 位抛 [IllegalArgumentException]
      * @param press [PressKind.NEW_PRESS] 输出完整帧（补零到 108800）；
-     *              [PressKind.REPEAT] 输出标准短重复帧 9000/2250+562（不补零）
+     *              [PressKind.REPEAT] 输出标准短重复帧 9000/2250+562+1（不补零到整帧）
      */
     override fun encode(hex: String, press: PressKind): IRPattern {
         // 长按重复：NEC 规范短重复帧 = 前导 9000/2250 + 562µs mark，与 hex 无关，不补零
         if (press == PressKind.REPEAT) {
-            return IRPattern(FREQUENCY, intArrayOf(PRE_MARK, REPEAT_SPACE, TRAIL_MARK))
+            return IRPattern(FREQUENCY, intArrayOf(PRE_MARK, REPEAT_SPACE, TRAIL_MARK, 1))
         }
 
         val normalized = hex.trim().uppercase().padStart(8, '0')

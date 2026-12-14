@@ -131,8 +131,17 @@ fn read_int_array(env: &Env, array: &JIntArray) -> Result<Vec<u32>, NativeError>
     let len = array.len(env)?;
     let mut buf = vec![0 as jint; len];
     array.get_region(env, 0, &mut buf)?;
-    // 负数 / 0 在波形语义里非法，统一钳到 0（与 Kotlin 端的 require(v > 0) 边界一致）
-    Ok(buf.into_iter().map(|v| v.max(0) as u32).collect())
+    // 负数 / 0 在波形语义里非法：拒绝而不是静默钳零（与 Kotlin 端 require(v > 0) 一致）
+    let mut out = Vec::with_capacity(buf.len());
+    for v in buf {
+        if v <= 0 {
+            return Err(NativeError::Encode(protocol::EncodeError::InvalidInput {
+                message: format!("波形时长必须为正数: {v}"),
+            }));
+        }
+        out.push(v as u32);
+    }
+    Ok(out)
 }
 
 fn to_int_array(env: &mut Env, values: &[u32]) -> Result<jintArray, NativeError> {
@@ -206,7 +215,7 @@ pub extern "system" fn Java_com_photon_remote_ir_nativecore_NativeIrBridge_nativ
         .unwrap_or(-1)
 }
 
-/// `buildPcm(intervals: IntArray, sampleRateHz: Int, stereo: Boolean): ShortArray?`
+/// `buildPcm(intervals: IntArray, sampleRateHz: Int, stereo: Boolean, frequencyHz: Int): ShortArray?`
 #[no_mangle]
 pub extern "system" fn Java_com_photon_remote_ir_nativecore_NativeIrBridge_nativeBuildPcm<
     'local,
@@ -216,15 +225,26 @@ pub extern "system" fn Java_com_photon_remote_ir_nativecore_NativeIrBridge_nativ
     intervals: JIntArray<'local>,
     sample_rate_hz: jint,
     stereo: jboolean,
+    frequency_hz: jint,
 ) -> jshortArray {
     unowned
         .with_env(|env| -> Result<jshortArray, NativeError> {
             let values = read_int_array(env, &intervals)?;
+            if sample_rate_hz <= 0 {
+                return Err(NativeError::Encode(protocol::EncodeError::InvalidInput {
+                    message: format!("采样率必须为正数: {sample_rate_hz}"),
+                }));
+            }
+            if frequency_hz <= 0 {
+                return Err(NativeError::Encode(protocol::EncodeError::InvalidInput {
+                    message: format!("载波频率必须为正数: {frequency_hz}"),
+                }));
+            }
             let pattern = protocol::Pattern {
-                frequency_hz: audio::CARRIER_HZ,
+                frequency_hz: frequency_hz as u32,
                 intervals_us: values,
             };
-            let samples = audio::build_pcm(&pattern, sample_rate_hz.max(0) as u32, stereo)?;
+            let samples = audio::build_pcm(&pattern, sample_rate_hz as u32, stereo)?;
             to_short_array(env, &samples)
         })
         .resolve_with::<NativeErrorPolicy, _>(|| ())
@@ -243,7 +263,12 @@ pub extern "system" fn Java_com_photon_remote_ir_nativecore_NativeIrBridge_nativ
     unowned
         .with_env(|env| -> Result<jbyteArray, NativeError> {
             let values = read_int_array(env, &intervals)?;
-            let frame = usb::build_rle_frame(frequency_hz.max(0) as u32, &values)?;
+            if frequency_hz <= 0 {
+                return Err(NativeError::Encode(protocol::EncodeError::InvalidInput {
+                    message: format!("频率必须为正数: {frequency_hz}"),
+                }));
+            }
+            let frame = usb::build_rle_frame(frequency_hz as u32, &values)?;
             to_byte_array(env, &frame)
         })
         .resolve_with::<NativeErrorPolicy, _>(|| ())

@@ -133,6 +133,7 @@ class RustProtocolParityTest {
             ProtocolType.RAW to "1,0",             // 0 时长
             ProtocolType.RAW to "  ",              // 空
             ProtocolType.RAW to "1,x",             // 非整数
+            ProtocolType.RAW to "2147483648",      // 超出 Int 范围（JNI 不能回绕成负数）
         )
         for ((type, input) in invalid) {
             val kotlinFailed = runCatching { kotlinEncoders.getValue(type).encode(input, PressKind.NEW_PRESS) }.isFailure
@@ -160,11 +161,25 @@ class RustProtocolParityTest {
         val pattern = IRPattern(38_000, intArrayOf(9_000, 4_500, 562, 562, 562, 1_687, 89_116))
         for (rate in intArrayOf(192_000, 96_000)) {
             for (stereo in booleanArrayOf(false, true)) {
-                val rust = NativeIrBridge.buildPcm(pattern.intervals, rate, stereo)
+                val rust = NativeIrBridge.buildPcm(pattern.intervals, rate, stereo, pattern.frequency)
                 assertNotNull("PCM $rate stereo=$stereo 原生返回 null", rust)
+                // 真实比对：Rust 结果 vs 强制走 Kotlin 回退实现（不再通过默认走 Rust 的 facade）
                 assertArrayEquals(
                     "PCM $rate stereo=$stereo",
-                    AudioPcmBuilder.build(pattern, rate, stereo),
+                    AudioPcmBuilder.buildKotlin(pattern, rate, stereo),
+                    rust,
+                )
+            }
+        }
+        // 非 38kHz 载波（SONY 40kHz）也要把频率传进引擎
+        val sony = IRPattern(40_000, intArrayOf(9_000, 4_500))
+        for (rate in intArrayOf(192_000, 96_000)) {
+            for (stereo in booleanArrayOf(false, true)) {
+                val rust = NativeIrBridge.buildPcm(sony.intervals, rate, stereo, sony.frequency)
+                assertNotNull(rust)
+                assertArrayEquals(
+                    "SONY PCM $rate stereo=$stereo",
+                    AudioPcmBuilder.buildKotlin(sony, rate, stereo),
                     rust,
                 )
             }
@@ -173,20 +188,32 @@ class RustProtocolParityTest {
 
     @Test
     fun nativeRleFrameMatchesKotlinBitForBit() {
+        assertTrue("Rust 引擎必须可用", NativeIrBridge.isAvailable)
         val cases = listOf(
             38_000 to intArrayOf(9_000, 4_500, 562, 562, 562, 1_687, 108_800),
             36_000 to intArrayOf(2_664, 888, 444, 888, 444),
             40_000 to IntArray(200) { 500 + it * 37 },
         )
         for ((freq, intervals) in cases) {
-            val tail = intervals.copyOf()
-            // 校验 Kotlin 侧自洽（与 Rust 无关）
-            val (decodedFreq, decoded) = UsbIrTransmitter.decodeRleFrame(
-                UsbIrTransmitter.buildRleFrame(freq, tail),
-            )
+            val rustFrame = NativeIrBridge.buildRleFrame(freq, intervals)
+            assertNotNull("RLE frame 原生返回 null", rustFrame)
+            val kotlinFrame = UsbIrTransmitter.buildRleFrameKotlin(freq, intervals)
+            assertArrayEquals("RLE frame freq=$freq", kotlinFrame, rustFrame)
+
+            val (decodedFreq, decoded) = UsbIrTransmitter.decodeRleFrame(rustFrame!!)
             assertEquals(freq, decodedFreq)
-            assertArrayEquals(tail, decoded)
+            assertArrayEquals(intervals, decoded)
+
+            val kotlinDecoded = UsbIrTransmitter.decodeRleFrameKotlin(kotlinFrame)
+            assertEquals(freq, kotlinDecoded.first)
+            assertArrayEquals(intervals, kotlinDecoded.second)
         }
+        // 越界与篡改帧两侧都拒绝
+        val bad = byteArrayOf(0x50, 0x49, 0x01, 0x98.toByte(), 0x94.toByte(), 0x00, 0x00, 0x00, 0x01, 0x00)
+        assertTrue(runCatching { NativeIrBridge.decodeRleFrame(bad) }.isFailure)
+        assertTrue(runCatching { UsbIrTransmitter.decodeRleFrameKotlin(bad) }.isFailure)
+        assertTrue(runCatching { NativeIrBridge.buildRleFrame(38_000, intArrayOf(16_777_216)) }.isFailure)
+        assertTrue(runCatching { UsbIrTransmitter.buildRleFrameKotlin(38_000, intArrayOf(16_777_216)) }.isFailure)
     }
 
     @Test

@@ -56,29 +56,63 @@ fun LayoutEditorRoute(deviceId: Long, onBack: () -> Unit) {
         return
     }
 
-    // 当前设备全部按键 → 编辑器模型（画布初始键 + "更多按键"抽屉共用同一份）
+    // 当前设备全部按键 → 编辑器模型
     val initialKeys = remember(buttons) { buttons.map { it.toEditableKey() } }
+    // 抽屉模板：设备当前缺失的默认键位（按默认模板补全）。模板用负 id 区分，
+    // 保存时再真正插入数据库（正 id），避免“画布上加了但库里没有、遥控器页发不了码”。
+    val missingDefaults = remember(buttons) {
+        val existing = buttons.map { it.keyId }.toSet()
+        DefaultButtonFactory.buttonsFor(d, irdbParser).filter { it.keyId !in existing }
+    }
+    val templateKeys = remember(missingDefaults) {
+        missingDefaults.mapIndexed { index, b ->
+            EditableKey(
+                id = -(index + 1).toLong(),
+                keyId = b.keyId,
+                label = b.label,
+            )
+        }
+    }
+    val availableKeys = remember(initialKeys, templateKeys) { initialKeys + templateKeys }
 
     LayoutEditorScreen(
         deviceName = d.name,
         initialKeys = initialKeys,
-        availableKeys = initialKeys,
+        availableKeys = availableKeys,
         onSave = { keys ->
             scope.launch {
-                // 1) 编辑后的按键批量写回（布局字段）
+                // 1) 编辑后的已有按键批量写回（布局字段）
                 val byId = buttons.associateBy { it.id }
-                keys.forEach { k ->
-                    byId[k.id]?.let { b ->
+                var nextOrder = (buttons.maxOfOrNull { it.order } ?: -1) + 1
+                keys.forEachIndexed { drawIndex, k ->
+                    val existing = byId[k.id]
+                    if (existing != null) {
                         repository.updateButton(
-                            b.copy(
+                            existing.copy(
                                 col = k.col, row = k.row,
                                 colSpan = k.colSpan, rowSpan = k.rowSpan,
                                 shape = if (k.isRound) ButtonShape.CIRCLE else ButtonShape.ROUNDED,
                             ),
                         )
+                    } else if (k.id < 0) {
+                        // 2) 抽屉新加的模板键：真正写入按键表，并带上模板里的 actionJson
+                        val template = missingDefaults.getOrNull((-k.id - 1).toInt()) ?: return@forEachIndexed
+                        repository.addButtons(
+                            listOf(
+                                template.copy(
+                                    id = 0,
+                                    deviceId = d.id,
+                                    label = k.label,
+                                    col = k.col, row = k.row,
+                                    colSpan = k.colSpan, rowSpan = k.rowSpan,
+                                    shape = if (k.isRound) ButtonShape.CIRCLE else ButtonShape.ROUNDED,
+                                    order = nextOrder++,
+                                ),
+                            ),
+                        )
                     }
                 }
-                // 2) 设备标记自定义布局
+                // 3) 设备标记自定义布局
                 device?.let {
                     repository.updateDevice(it.copy(layoutId = "custom_json", layoutJson = encodeLayout(keys)))
                 }

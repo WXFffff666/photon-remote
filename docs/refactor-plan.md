@@ -1,6 +1,6 @@
 # Photon Remote 架构与 Rust 迁移记录
 
-## 一、当前交付状态（2026-12-04，v1.1.0）
+## 一、当前交付状态（2026-12-15，v1.3.1）
 
 ### 已完成：红外引擎 Rust 化
 
@@ -57,13 +57,13 @@ cd native/ir-core; cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 24 -o ../.
 
 | 项目 | 结果 |
 |------|------|
-| `cargo test`（Rust 单测） | 24 passed, 0 failed |
+| `cargo test`（Rust 单测） | 27 passed, 0 failed |
 | `cargo clippy --all-targets -- -D warnings` | 通过 |
 | `cargo fmt --check` | 通过 |
-| `:app:testDebugUnitTest`（JVM，host 库） | 267 tests, 0 failed |
-| `:app:lintDebug` | 通过 |
-| `:app:assembleDebug` / `assembleRelease` | 成功，release v2+v3 签名 |
-| **`connectedDebugAndroidTest`（Android 15 x86_64 模拟器）** | **8 tests, 0 failed** |
+| `:app:testDebugUnitTest`（JVM，host 库） | 269 tests, 0 failed |
+| `:app:lintDebug` | 通过（0 errors, 10 warnings） |
+| `:app:assembleDebug` / `assembleRelease` | 成功（本机 release 为 debug 签名，CI 用 secrets 正式签名） |
+| **`connectedDebugAndroidTest`（Android 15 x86_64 模拟器）** | **8 tests, 0 failed（v1.3.0 已跑过；本机无模拟器未重跑）** |
 | `tools/verify-release-apk.ps1` | 全部检查通过 |
 
 ### 三层验证各自能证明什么
@@ -114,7 +114,20 @@ JNI 断链有好几种失败方式，没有任何单层测试能全覆盖，因�
   四个 Actions secrets 已配置：`KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`。
 - **签名不同，v1.0.0 → v1.1.0 无法原地升级**，需卸载重装。这是缺失原密钥的必然结果，已在 release notes 中说明。
 
-## 五、后续可选项（按收益排序）
+## 五、v1.3.1 重构补缺记录
+
+- **SONY 波形补零**：`pad_frame` 对删尾协议（SONY 12/15/20）不再追加新的 mark 段，而是把补零并入末段 space（St12 = 26 项、末项 25800µs；15 位 32 项 / 22200；20 位 42 项 / 16200），Kotlin 三个 Sony 编码器同步修改。
+- **重复帧偶数长度**：NEC/NECx1/NECx2/JVC 长按重复帧末尾补 1µs 终止 space（`[9000, 2250, 562, 1]`、`[525, 1]`），与 `RawEncoder.TRAIL_SPACE` 一致。
+- **Cargo release profile**：迁到根 `Cargo.toml` 并去掉 `panic = "abort"`，保留 LTO / codegen-units=1 / opt-level=z / strip；JNI 0.22 catch_unwind 边界依赖 unwind。
+- **USB RLE 帧**：解码校验 magic / version / XOR / 4 字节对齐 / 频率 > 0 / 时长与计数 > 0；构建拒绝 > 0xFFFFFF 时长和 0 频率；分片后逐片解码不会再“成功”。
+- **PCM 载波**：`build_pcm` 改用 pattern 的 `frequency_hz`（SONY 40kHz、RC5/RC6 36kHz 等），JNI `nativeBuildPcm` 增加频率参数，Kotlin 回退同步。
+- **RAW i32 上界**：Rust `raw()` 拒收 > `i32::MAX`，与 Kotlin `token.toIntOrNull()` 对齐；JNI `read_int_array` 对 <=0 报错而不是钳零。
+- **回退路径真比对**：`AudioPcmBuilder.buildKotlin`、`UsbIrTransmitter.buildRleFrameKotlin/decodeRleFrameKotlin` 改为 `internal`，`RustProtocolParityTest` 用 Rust 结果与 Kotlin 回退逐样本/逐字节比较，并补非 38kHz、越界、篡改帧用例。
+- **UI / 功能修补**：布局网格 8×6 → 8×15（对齐 `DefaultButtonFactory` 坐标 0..14）；默认模板增加未知/导入按键兜底网格；编辑布局抽屉补全默认键位并在保存时真正写库；首页搜索框输入回写；`hasAnyTransmitter()` 接入遥控器页禁用；音频模式 2LED 联动 `AudioIrTransmitter.stereoMode`；震动开关贯穿 RemoteKey；USB 热插拔权限启动时主动申请；VM 发码路径捕获 `IllegalArgumentException` 按失败处理。
+- **CI**：修复 `hashFiles('native/ir-core/Cargo.lock')`（文件在仓库根）和 target 缓存路径；缓存 cargo-ndk；release workflow 增加 lint 与 tag checkout；补 `Upload mapping and native symbols`。
+- **MSRV**：`native/ir-core/Cargo.toml` 的 `rust-version` 1.77 → 1.85（jni 0.22 要求 edition 2024）；合并重复的 jni 依赖声明。
+
+## 六、后续可选项（按收益排序）
 
 1. 码库解析器迁 Rust（`IrdbCsvParser` / `LircConfParser` / `FlipperIrParser`）—— 纯文本处理，收益明确
 2. RESTORE 模式：把 USB dongle 的接收/学习路径也放进 Rust

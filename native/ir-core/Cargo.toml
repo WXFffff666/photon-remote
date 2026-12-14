@@ -2,7 +2,7 @@
 name = "photon-ir-core"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.85"
 license = "MIT"
 description = "Portable infrared engine for Photon Remote: protocol waveforms, audio PCM, USB RLE frames"
 repository = "https://github.com/WXFffff666/photon-remote"
@@ -14,20 +14,6 @@ crate-type = ["rlib", "cdylib"]
 # JNI 绑定仅用于 Android 侧的 Thin wrapper；纯逻辑模块不依赖它。
 # 0.22 起提供 EnvUnowned/EnvOutcome：native 函数体的 panic 会被 catch_unwind 捕获并
 # 转成 Java 异常，不再 abort 进程。
-[target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"
 
-# 主机（Windows/Linux）构建同样导出 JNI 符号，供 JVM 单测直接加载真实 Rust 波形。
-# 见 src/jni_bridge.rs 与 app/src/test/.../RustProtocolParityTest.kt
-[target.'cfg(not(target_os = "android"))'.dependencies]
-jni = "0.22.4"
-
-[profile.release]
-lto = true
-codegen-units = 1
-opt-level = "z"
-strip = "symbols"
-panic = "abort"
-
-[profile.dev]
-panic = "unwind"
+# 注意：[profile.release] 在 workspace 根 Cargo.toml，成员包里的 profile 会被忽略。

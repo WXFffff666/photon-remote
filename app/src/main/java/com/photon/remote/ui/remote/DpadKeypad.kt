@@ -31,6 +31,8 @@ fun DpadKeypad(
     failedId: Long?,
     onSend: (RemoteButton, PressKind) -> Unit,
     keySize: Dp = 64.dp,
+    hapticEnabled: Boolean = true,
+    enabled: Boolean = true,
 ) {
     val up = buttons.firstOrNull { it.keyId == "UP" }
     val down = buttons.firstOrNull { it.keyId == "DOWN" }
@@ -50,6 +52,8 @@ fun DpadKeypad(
                     size = keySize,
                     shape = ButtonShape.CIRCLE,
                     sendFailed = failedId == it.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = enabled,
                     repeatIntervalMs = 250,
                     onSend = { press -> onSend(it, press) },
                 )
@@ -65,6 +69,8 @@ fun DpadKeypad(
                     size = keySize,
                     shape = ButtonShape.CIRCLE,
                     sendFailed = failedId == it.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = enabled,
                     onSend = { press -> onSend(it, press) },
                 )
             }
@@ -77,6 +83,8 @@ fun DpadKeypad(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     sendFailed = failedId == it.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = enabled,
                     onSend = { press -> onSend(it, press) },
                 )
             }
@@ -87,6 +95,8 @@ fun DpadKeypad(
                     size = keySize,
                     shape = ButtonShape.CIRCLE,
                     sendFailed = failedId == it.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = enabled,
                     onSend = { press -> onSend(it, press) },
                 )
             }
@@ -101,6 +111,8 @@ fun DpadKeypad(
                     size = keySize,
                     shape = ButtonShape.CIRCLE,
                     sendFailed = failedId == it.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = enabled,
                     onSend = { press -> onSend(it, press) },
                 )
             }

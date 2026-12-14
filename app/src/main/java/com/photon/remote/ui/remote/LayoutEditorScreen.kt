@@ -51,9 +51,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-/** 编辑画布网格：8 列 × 6 行 */
-private const val GRID_COLS = 8
-private const val GRID_ROWS = 6
+/** 编辑画布网格：8 列 × 15 行（与 LayoutCodec.CUSTOM_GRID_ROWS 及默认按键坐标 0..14 对齐） */
+private const val GRID_COLS = CUSTOM_GRID_COLS
+private const val GRID_ROWS = CUSTOM_GRID_ROWS
 
 // 可编辑按键的 UI 模型（与 RemoteButton 字段对应，但独立定义避免依赖实体）
 data class EditableKey(
@@ -136,7 +136,7 @@ fun LayoutEditorScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // 6×8 网格画布
+            // 8×15 网格画布
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -182,7 +182,8 @@ fun LayoutEditorScreen(
                 Text("更多按键", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(4.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(availableKeys.filter { a -> keys.none { it.id == a.id } }, key = { it.id }) { ak ->
+                    // 按 keyId 判断是否已在画布上（模板负 id 与数据库正 id 不会相等）
+                    items(availableKeys.filter { a -> keys.none { it.keyId == a.keyId } }, key = { it.id }) { ak ->
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer,

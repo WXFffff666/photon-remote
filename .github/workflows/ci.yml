@@ -45,7 +45,6 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           cache-read-only: false
 
       - name: Set up Rust
@@ -60,8 +59,10 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            native/ir-core/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('native/ir-core/Cargo.lock') }}
+            ~/.cargo/bin/cargo-ndk
+            ~/.cargo/bin/cargo-ndk-*
+            app/build/rust-target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
 
       - name: Install cargo-ndk

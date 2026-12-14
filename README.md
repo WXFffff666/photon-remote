@@ -45,7 +45,7 @@
 - **按压反馈**：按键按压动画、轻震动反馈、长按连发（NEC 家族与 JVC 按协议短重复帧节奏，其余按 250ms）。
 - **14 种红外协议编码器**：NEC / NECx1 / NECx2 / RC5 / RC6 / SONY12 / SONY15 / SONY20 / SAMSUNG32 / SHARP / JVC / KASEIKYO / PIONEER / RAW，由 Rust 引擎统一实现（前导、位序、帧尾、补零、长按重复帧），每种协议均有完整波形单元测试，且与 Kotlin 参考实现逐字节比对。
 - **IREXT 离线码库**：JNI 解码，覆盖国内机顶盒、空调等全品类二进制码库，完全离线内置，不依赖网络。
-- **自定义布局编辑**：6×8 网格画布，长按拖拽移动、缩放（colSpan/rowSpan）、圆形与圆角矩形切换、从按键抽屉添加按键，保存为自定义布局。
+- **自定义布局编辑**：8×15 网格画布，长按拖拽移动、缩放（colSpan/rowSpan）、圆形与圆角矩形切换、从按键抽屉添加按键，保存为自定义布局。
 - **主题**：Material You 动态取色（Android 12+）、深浅色切换、自定义强调色（8 选 1）。
 
 ### P1 · 进阶功能
@@ -122,7 +122,7 @@
 | **红外引擎 Rust 化（协议 / PCM / USB RLE + JNI + ABI 打包）** | ✅ 已完成 |
 | IREXT JNI 解码桥 + 空调状态机 | ✅ 已完成 |
 | 离线码库资产（IREXT 索引 + 二进制 1.76MB + irdb 精选 CSV） | ✅ 已完成 |
-| 单元测试 | ✅ 267 个 JVM 测试 + 8 个设备端测试全部通过（含 Rust↔Kotlin 逐字节比对） |
+| 单元测试 | ✅ 269 个 JVM 测试 + 8 个设备端测试（Rust 27 个单测） |
 | UI 页面（首页 / 向导 / 遥控器 / 空调 / 宏 / 设置等） | ✅ 已完成 |
 
 ---
@@ -168,7 +168,7 @@
 | JDK | 17 |
 | Android SDK | 36（compileSdk = 36） |
 | Android NDK | 27.2.12479018（交叉编译 Rust 引擎） |
-| Rust | 1.77+，targets：`aarch64-linux-android` / `armv7-linux-androideabi` / `x86_64-linux-android` |
+| Rust | 1.85+，targets：`aarch64-linux-android` / `armv7-linux-androideabi` / `x86_64-linux-android` |
 | cargo-ndk | 4.1.2 |
 | Gradle | 8.14（wrapper 已内置，无需单独安装） |
 | 设备 | minSdk 24（Android 7.0），targetSdk 35 |
@@ -208,14 +208,14 @@ Rust 引擎由 Gradle 自动构建，无需手工执行：
 ```bash
 cd native/ir-core
 cargo fmt --check
-cargo clippy --all-targets -- -- -D warnings
-cargo test
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
 ```
 
 ### CI/CD（提交即构建，tag 即发布）
 
 - **CI**：`push → master` 与 `pull_request → master` 自动触发 `.github/workflows/ci.yml`，执行 `lintDebug + testDebugUnitTest + assembleDebug + assembleRelease`，上传 `PhotonRemote-*.apk` 与测试/Lint 报告（见 `docs/ci-cd.md`）。
-- **Release**：`git tag v*.*.* && git push origin v*.*.*` 触发 `.github/workflows/release.yml`，校验 `tag == v<versionName>`，签名后创建 GitHub Release 并上传双 APK（签名配置见 `docs/ci-signing.md`）。
+- **Release**：`git tag v*.*.* && git push origin v*.*.*` 触发 `.github/workflows/release.yml`，校验 `tag == v<versionName>`，签名后创建 GitHub Release 并上传 release APK（签名配置见 `docs/ci-signing.md`）。
 - **依赖更新**：`.github/dependabot.yml` 每周一自动提 Gradle 与 GitHub Actions 更新 PR。
 
 ---

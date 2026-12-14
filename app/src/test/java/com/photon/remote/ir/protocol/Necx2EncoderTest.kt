@@ -49,7 +49,7 @@ class Necx2EncoderTest {
     fun `REPEAT 输出 NEC 标准短重复帧`() {
         val pattern = Necx2Encoder.encode("00FF12ED", PressKind.REPEAT)
         assertEquals(38_400, pattern.frequency)
-        assertArrayEquals(intArrayOf(9000, 2250, 562), pattern.intervals)
+        assertArrayEquals(intArrayOf(9000, 2250, 562, 1), pattern.intervals)
     }
 
     @Test

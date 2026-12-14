@@ -20,8 +20,8 @@ class Sony15EncoderTest {
         val i = pattern.intervals
 
         assertEquals(40_000, pattern.frequency)
-        // 前导 2 + 15 位 30 + 补零 = 33 项（偶数）
-        assertEquals(33, i.size)
+        // 前导 2 + 15 位 30 = 32 项（偶数）；删尾补零并入末段 space
+        assertEquals(32, i.size)
 
         // 前导 2400/600
         assertEquals(2400, i[0])
@@ -33,9 +33,9 @@ class Sony15EncoderTest {
 
         // 第 15 位（bit14 = 0）后直接补零 space（删尾）
         assertEquals(600, i[30])
-        assertEquals(600, i[31])
         // 已用 = 前导 3000 + 15×600 + space(4×1200 + 11×600=11400) = 23400
-        assertEquals(21_600, i[32])
+        // 补零 21600 并入末段 space：600 + 21600 = 22200
+        assertEquals(22_200, i[31])
         assertEquals(45_000, i.sum())
     }
 

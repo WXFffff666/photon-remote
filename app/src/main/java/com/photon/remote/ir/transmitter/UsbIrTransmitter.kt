@@ -83,6 +83,10 @@ class UsbIrTransmitter(private val context: Context) : IRTransmitter {
             context, permissionReceiver,
             IntentFilter(PERMISSION_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        // 先插 dongle 再启动 App：不会收到 ACTION_USB_DEVICE_ATTACHED，启动时主动申请一次权限
+        findDevice()?.let { device ->
+            if (!usbManager.hasPermission(device)) requestPermission(device)
+        }
     }
 
     /**
@@ -227,14 +231,18 @@ class UsbIrTransmitter(private val context: Context) : IRTransmitter {
          */
         fun buildRleFrame(frequency: Int, intervals: IntArray): ByteArray {
             require(intervals.isNotEmpty()) { "波形为空：intervals 不能为空" }
-            require(frequency in 0..0xFFFF) { "频率超出 16 位范围: $frequency" }
+            require(frequency in 1..0xFFFF) { "频率超出 16 位范围: $frequency" }
+            require(intervals.all { it in 1..0xFFFFFF }) { "时长必须为正数且在 24 位范围内" }
 
             NativeIrBridge.buildRleFrame(frequency, intervals)?.let { return it }
             return buildRleFrameKotlin(frequency, intervals)
         }
 
         /** Kotlin 回退实现：与 Rust 逐字节等价（同一 RLE 合并 / 255 拆分 / XOR 校验规则）。 */
-        private fun buildRleFrameKotlin(frequency: Int, intervals: IntArray): ByteArray {
+        internal fun buildRleFrameKotlin(frequency: Int, intervals: IntArray): ByteArray {
+            require(intervals.isNotEmpty()) { "波形为空：intervals 不能为空" }
+            require(frequency in 1..0xFFFF) { "频率超出 16 位范围: $frequency" }
+            require(intervals.all { it in 1..0xFFFFFF }) { "时长必须为正数且在 24 位范围内" }
             val out = ByteArrayOutputStream()
             out.write(MAGIC[0].toInt()); out.write(MAGIC[1].toInt()); out.write(VERSION)
             out.write(frequency and 0xFF); out.write((frequency shr 8) and 0xFF)
@@ -269,28 +277,38 @@ class UsbIrTransmitter(private val context: Context) : IRTransmitter {
 
         /** 解析 RLE 帧回 (频率, mark/space 序列) —— 供单测往返校验与调试（接收模式预留）。 */
         fun decodeRleFrame(frame: ByteArray): Pair<Int, IntArray> {
-            val fromRust = NativeIrBridge.decodeRleFrame(frame)
-            if (fromRust != null && fromRust.isNotEmpty()) {
-                return fromRust[0] to fromRust.copyOfRange(1, fromRust.size)
+            NativeIrBridge.decodeRleFrame(frame)?.let { fromRust ->
+                if (fromRust.isNotEmpty()) {
+                    return fromRust[0] to fromRust.copyOfRange(1, fromRust.size)
+                }
             }
             return decodeRleFrameKotlin(frame)
         }
 
-        /** Kotlin 回退实现：与 Rust 等价的帧解析。 */
-        private fun decodeRleFrameKotlin(frame: ByteArray): Pair<Int, IntArray> {
-            require(frame.size >= 5) { "帧过短: ${frame.size} 字节" }
+        /** Kotlin 回退实现：与 Rust 等价的帧解析（校验 magic / version / 校验和 / 对齐）。 */
+        internal fun decodeRleFrameKotlin(frame: ByteArray): Pair<Int, IntArray> {
+            require(frame.size >= 6) { "帧过短: ${frame.size} 字节" }
+            require((frame[0].toInt() and 0xFF) == 0x50 && (frame[1].toInt() and 0xFF) == 0x49) { "帧头魔数非法" }
+            require((frame[2].toInt() and 0xFF) == VERSION) { "不支持的帧版本: ${frame[2]}" }
+            val bodyEnd = frame.size - 1
+            var checksum = 0
+            for (i in 0 until bodyEnd) checksum = checksum xor (frame[i].toInt() and 0xFF)
+            require((frame[bodyEnd].toInt() and 0xFF) == checksum) { "校验和不匹配" }
+            require((bodyEnd - 5) % ENTRY_SIZE == 0) { "payload 长度不是 4 字节对齐" }
             val freq = (frame[3].toInt() and 0xFF) or ((frame[4].toInt() and 0xFF) shl 8)
+            require(freq > 0) { "频率为 0" }
             val intervals = mutableListOf<Int>()
             var i = 5
-            val bodyEnd = frame.size - 1   // 末字节为校验和
-            while (i + 3 < bodyEnd) {
+            while (i < bodyEnd) {
                 val dur = (frame[i].toInt() and 0xFF) or
                     ((frame[i + 1].toInt() and 0xFF) shl 8) or
                     ((frame[i + 2].toInt() and 0xFF) shl 16)
                 val count = frame[i + 3].toInt() and 0xFF
+                require(dur > 0 && count > 0) { "RLE 项含 0 时长或 0 计数" }
                 repeat(count) { intervals += dur }
                 i += ENTRY_SIZE
             }
+            require(intervals.isNotEmpty()) { "payload 为空" }
             return freq to intervals.toIntArray()
         }
 

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,10 +47,12 @@ fun DefaultRemoteBody(
     failedId: Long?,
     viewModel: RemoteViewModel,
     dpadKeySize: Dp,
+    hapticEnabled: Boolean = true,
+    transmitterAvailable: Boolean = true,
 ) {
     // STB 运营商服务键（直播/回看/点播/应用，仅当设备按键含对应键）
     if (device.type == DeviceType.STB && device.operator in STB_SERVICE_OPERATORS) {
-        ServiceKeyRow(buttons, failedId, viewModel)
+        ServiceKeyRow(buttons, failedId, viewModel, hapticEnabled, transmitterAvailable)
         Spacer(Modifier.height(16.dp))
     }
 
@@ -63,6 +66,8 @@ fun DefaultRemoteBody(
                 containerColor = MaterialTheme.colorScheme.error,
                 contentColor = MaterialTheme.colorScheme.onError,
                 sendFailed = failedId == power.id,
+                hapticEnabled = hapticEnabled,
+                enabled = transmitterAvailable,
                 repeatIntervalMs = viewModel.repeatIntervalFor(power),
                 onSend = { press -> viewModel.sendButton(power, press) },
             )
@@ -74,6 +79,8 @@ fun DefaultRemoteBody(
                 size = 56.dp,
                 shape = ButtonShape.CIRCLE,
                 sendFailed = failedId == mute.id,
+                hapticEnabled = hapticEnabled,
+                enabled = transmitterAvailable,
                 repeatIntervalMs = viewModel.repeatIntervalFor(mute),
                 onSend = { press -> viewModel.sendButton(mute, press) },
             )
@@ -82,7 +89,7 @@ fun DefaultRemoteBody(
     Spacer(Modifier.height(20.dp))
 
     // D-pad 方向键区（平板 Expanded 传 72dp，计划 §5.10）
-    DpadKeypad(buttons, failedId, viewModel::sendButton, keySize = dpadKeySize)
+    DpadKeypad(buttons, failedId, viewModel::sendButton, keySize = dpadKeySize, hapticEnabled = hapticEnabled, enabled = transmitterAvailable)
     Spacer(Modifier.height(20.dp))
 
     // 返回 / 菜单 / 输入源
@@ -92,6 +99,8 @@ fun DefaultRemoteBody(
                 icon = Icons.Rounded.KeyboardReturn,
                 size = 64.dp,
                 sendFailed = failedId == back.id,
+                hapticEnabled = hapticEnabled,
+                enabled = transmitterAvailable,
                 repeatIntervalMs = viewModel.repeatIntervalFor(back),
                 onSend = { press -> viewModel.sendButton(back, press) },
             )
@@ -101,6 +110,8 @@ fun DefaultRemoteBody(
                 icon = Icons.Rounded.Menu,
                 size = 64.dp,
                 sendFailed = failedId == menu.id,
+                hapticEnabled = hapticEnabled,
+                enabled = transmitterAvailable,
                 repeatIntervalMs = viewModel.repeatIntervalFor(menu),
                 onSend = { press -> viewModel.sendButton(menu, press) },
             )
@@ -110,6 +121,8 @@ fun DefaultRemoteBody(
                 icon = Icons.Rounded.SettingsInputHdmi,
                 size = 64.dp,
                 sendFailed = failedId == input.id,
+                hapticEnabled = hapticEnabled,
+                enabled = transmitterAvailable,
                 repeatIntervalMs = viewModel.repeatIntervalFor(input),
                 onSend = { press -> viewModel.sendButton(input, press) },
             )
@@ -125,6 +138,8 @@ fun DefaultRemoteBody(
                     icon = Icons.Rounded.VolumeUp,
                     size = 64.dp,
                     sendFailed = failedId == vUp.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = transmitterAvailable,
                     repeatIntervalMs = viewModel.repeatIntervalFor(vUp),
                     onSend = { press -> viewModel.sendButton(vUp, press) },
                 )
@@ -134,6 +149,8 @@ fun DefaultRemoteBody(
                     icon = Icons.Rounded.VolumeDown,
                     size = 64.dp,
                     sendFailed = failedId == vDown.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = transmitterAvailable,
                     repeatIntervalMs = viewModel.repeatIntervalFor(vDown),
                     onSend = { press -> viewModel.sendButton(vDown, press) },
                 )
@@ -145,6 +162,8 @@ fun DefaultRemoteBody(
                     label = "频道+",
                     size = 64.dp,
                     sendFailed = failedId == chUp.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = transmitterAvailable,
                     repeatIntervalMs = viewModel.repeatIntervalFor(chUp),
                     onSend = { press -> viewModel.sendButton(chUp, press) },
                 )
@@ -154,6 +173,8 @@ fun DefaultRemoteBody(
                     label = "频道-",
                     size = 64.dp,
                     sendFailed = failedId == chDown.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = transmitterAvailable,
                     repeatIntervalMs = viewModel.repeatIntervalFor(chDown),
                     onSend = { press -> viewModel.sendButton(chDown, press) },
                 )
@@ -163,8 +184,45 @@ fun DefaultRemoteBody(
     Spacer(Modifier.height(20.dp))
 
     // 数字键盘（折叠/展开）
-    NumpadSection(buttons, failedId, viewModel::sendButton)
+    NumpadSection(buttons, failedId, viewModel::sendButton, hapticEnabled, transmitterAvailable)
+
+    // 兜底：导入（Flipper/LIRC）或未知 keyId 的按键不在默认模板白名单里时，
+    // 以网格补在末尾，保证这些按键在遥控器页可见、可发码。
+    val handled = DefaultLayoutKeyIds
+    val extra = buttons.filter { it.keyId !in handled }
+    if (extra.isNotEmpty()) {
+        Spacer(Modifier.height(16.dp))
+        Text("其他按键", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            extra.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { button ->
+                        RemoteKey(
+                            label = button.label,
+                            width = 96.dp,
+                            height = 56.dp,
+                            shape = ButtonShape.ROUNDED,
+                            sendFailed = failedId == button.id,
+                            hapticEnabled = hapticEnabled,
+                            enabled = transmitterAvailable,
+                            repeatIntervalMs = viewModel.repeatIntervalFor(button),
+                            onSend = { press -> viewModel.sendButton(button, press) },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
+
+/** 默认遥控器模板已覆盖的 keyId（其余按键走“其他按键”兜底网格） */
+private val DefaultLayoutKeyIds = setOf(
+    "POWER", "MUTE", "UP", "DOWN", "LEFT", "RIGHT", "OK", "BACK", "MENU", "INPUT",
+    "VOL_UP", "VOL_DOWN", "CH_UP", "CH_DOWN",
+    "NUM_0", "NUM_1", "NUM_2", "NUM_3", "NUM_4", "NUM_5", "NUM_6", "NUM_7", "NUM_8", "NUM_9",
+    "SERVICE_LIVE", "SERVICE_REPLAY", "SERVICE_VOD", "SERVICE_APP",
+)
 
 /**
  * 自定义布局网格渲染（计划 §5.6 / Todo 32 装配）：
@@ -177,6 +235,8 @@ fun CustomLayoutGrid(
     keys: List<LayoutKey>,
     failedId: Long?,
     viewModel: RemoteViewModel,
+    hapticEnabled: Boolean = true,
+    transmitterAvailable: Boolean = true,
 ) {
     BoxWithConstraints(
         modifier = Modifier
@@ -195,6 +255,8 @@ fun CustomLayoutGrid(
                     height = cellH * k.rowSpan - 2.dp,
                     shape = if (k.isRound) ButtonShape.CIRCLE else ButtonShape.ROUNDED,
                     sendFailed = failedId == button.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = transmitterAvailable,
                     repeatIntervalMs = viewModel.repeatIntervalFor(button),
                     onSend = { press -> viewModel.sendButton(button, press) },
                 )
@@ -209,6 +271,8 @@ private fun ServiceKeyRow(
     buttons: List<RemoteButton>,
     failedId: Long?,
     viewModel: RemoteViewModel,
+    hapticEnabled: Boolean = true,
+    transmitterAvailable: Boolean = true,
 ) {
     val serviceKeys = listOf(
         "SERVICE_LIVE" to "直播",
@@ -234,6 +298,8 @@ private fun ServiceKeyRow(
                     label = label,
                     size = 56.dp,
                     sendFailed = failedId == button.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = transmitterAvailable,
                     repeatIntervalMs = viewModel.repeatIntervalFor(button),
                     onSend = { press -> viewModel.sendButton(button, press) },
                 )

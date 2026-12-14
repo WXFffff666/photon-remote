@@ -61,6 +61,7 @@ fun RemoteKey(
     contentColor: Color? = null,
     sendFailed: Boolean = false,
     enabled: Boolean = true,
+    hapticEnabled: Boolean = true,
     repeatIntervalMs: Int = DEFAULT_REPEAT_MS,
     onSend: (PressKind) -> Unit,
 ) {
@@ -86,12 +87,12 @@ fun RemoteKey(
     }
 
     // 按压手势：按下即发码，长按进入连发循环，抬起/取消停止
-    val gestureModifier = Modifier.pointerInput(enabled, repeatIntervalMs) {
+    val gestureModifier = Modifier.pointerInput(enabled, hapticEnabled, repeatIntervalMs) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             if (!enabled) return@awaitEachGesture
             pressed = true
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             onSend(PressKind.NEW_PRESS)
             // 长按连发：超过阈值后按 repeatIntervalMs 节奏发送 REPEAT
             val repeatJob = scope.launch {

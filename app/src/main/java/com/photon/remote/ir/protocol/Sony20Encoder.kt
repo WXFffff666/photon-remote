@@ -58,7 +58,8 @@ object Sony20Encoder : IrProtocolEncoder {
             list += if (b == 0) BIT0_SPACE else BIT1_SPACE
         }
         val used = list.sum()
-        list += (TOTAL_US - used).coerceAtLeast(0)   // 补零到整帧 45000
+        // 删尾协议：补零并入最后一段 space，保持偶数长度与 mark/space 交替
+        list[list.lastIndex] += (TOTAL_US - used).coerceAtLeast(0)
         return IRPattern(FREQUENCY, list.toIntArray())
     }
 }

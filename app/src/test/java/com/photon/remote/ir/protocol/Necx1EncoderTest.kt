@@ -43,10 +43,10 @@ class Necx1EncoderTest {
 
     @Test
     fun `REPEAT 输出 NEC 标准短重复帧`() {
-        // NECx1 REPEAT 同 NEC：9000/2250 + 562µs mark，不补零
+        // NECx1 REPEAT 同 NEC：9000/2250 + 562µs mark + 1µs 终止 space
         val pattern = Necx1Encoder.encode("00FF12ED", PressKind.REPEAT)
         assertEquals(38_400, pattern.frequency)
-        assertArrayEquals(intArrayOf(9000, 2250, 562), pattern.intervals)
+        assertArrayEquals(intArrayOf(9000, 2250, 562, 1), pattern.intervals)
     }
 
     @Test

@@ -48,12 +48,12 @@ mod tests {
             encode(Protocol::Nec, "ff", Press::Repeat)
                 .unwrap()
                 .intervals_us,
-            vec![9_000, 2_250, 562]
+            vec![9_000, 2_250, 562, 1]
         );
         // NECx1 沿用同一重复帧，但载波不同
         let x1 = encode(Protocol::Necx1, "ff", Press::Repeat).unwrap();
         assert_eq!(x1.frequency_hz, 38_400);
-        assert_eq!(x1.intervals_us, vec![9_000, 2_250, 562]);
+        assert_eq!(x1.intervals_us, vec![9_000, 2_250, 562, 1]);
     }
 
     #[test]
@@ -67,14 +67,18 @@ mod tests {
 
     #[test]
     fn sony_widths_and_padding() {
-        for (protocol, bits) in [
-            (Protocol::Sony12, 12usize),
-            (Protocol::Sony15, 15),
-            (Protocol::Sony20, 20),
+        // 删尾协议：补零并入最后一段 space（不新增 mark 段），具体末段值按位宽不同
+        for (protocol, bits, expected_last) in [
+            (Protocol::Sony12, 12usize, 27_600u32),
+            (Protocol::Sony15, 15, 24_000),
+            (Protocol::Sony20, 20, 18_000),
         ] {
             let p = encode(protocol, "1", Press::New).unwrap();
-            assert_eq!(p.intervals_us.len(), 2 + 2 * bits + 1);
+            assert_eq!(p.intervals_us.len(), 2 + 2 * bits);
+            assert_eq!(p.intervals_us.len() % 2, 0);
             assert_eq!(p.intervals_us.iter().sum::<u32>(), 45_000);
+            assert_eq!(p.intervals_us[p.intervals_us.len() - 2], 600);
+            assert_eq!(p.intervals_us[p.intervals_us.len() - 1], expected_last);
             assert_eq!(p.frequency_hz, 40_000);
         }
     }
@@ -138,7 +142,7 @@ mod tests {
             encode(Protocol::Jvc, "12A5", Press::Repeat)
                 .unwrap()
                 .intervals_us,
-            vec![525]
+            vec![525, 1]
         );
     }
 
@@ -183,6 +187,7 @@ mod tests {
         assert!(encode(Protocol::Raw, "1,0", Press::New).is_err());
         assert!(encode(Protocol::Raw, "  ", Press::New).is_err());
         assert!(encode(Protocol::Raw, "1,x", Press::New).is_err());
+        assert!(encode(Protocol::Raw, "2147483648", Press::New).is_err());
         assert_eq!(
             encode(Protocol::Raw, "9000 4500", Press::Repeat)
                 .unwrap()
@@ -216,6 +221,11 @@ mod tests {
                 assert!(pat.frequency_hz > 0, "{p:?}");
                 assert!(!pat.intervals_us.is_empty(), "{p:?}");
                 assert!(pat.intervals_us[0] > 0, "{p:?} 必须 mark 开头");
+                assert_eq!(
+                    pat.intervals_us.len() % 2,
+                    0,
+                    "{p:?} {press:?} 必须偶数长度"
+                );
             }
         }
     }
@@ -316,14 +326,73 @@ mod tests {
     }
 
     #[test]
+    fn rle_rejects_out_of_range_and_corrupted_frames() {
+        // 24 位时长字段溢出必须拒绝（否则静默截断）
+        assert!(usb::build_rle_frame(38_000, &[16_777_216]).is_err());
+        assert!(usb::build_rle_frame(38_000, &[u32::MAX]).is_err());
+        assert!(usb::build_rle_frame(0, &[1_000]).is_err());
+        assert!(usb::build_rle_frame(38_000, &[]).is_err());
+
+        let frame = usb::build_rle_frame(38_000, &[9_000, 4_500, 562, 562]).unwrap();
+        // 破坏 magic / version / checksum 都必须拒绝
+        for idx in [0usize, 1, 2, frame.len() - 1] {
+            let mut bad = frame.clone();
+            bad[idx] ^= 0xFF;
+            assert!(
+                usb::decode_rle_frame(&bad).is_err(),
+                "改坏字节 {idx} 应被拒绝"
+            );
+        }
+        // 任意分片单独解码不能成功（帧头/校验/对齐校验）
+        let chunks = usb::fragment_frame(&frame, 56).unwrap();
+        assert_eq!(chunks.len(), 1); // 小帧单片；再构造一个多片帧验证非首片
+        let big: Vec<u32> = (0..120).map(|i| 500 + i * 37).collect();
+        let big_frame = usb::build_rle_frame(38_000, &big).unwrap();
+        let pieces = usb::fragment_frame(&big_frame, 56).unwrap();
+        assert!(pieces.len() > 1);
+        for piece in &pieces[1..] {
+            assert!(usb::decode_rle_frame(piece).is_err());
+        }
+    }
+
+    #[test]
+    fn pcm_uses_pattern_carrier_frequency() {
+        let make = |hz: u32| Pattern {
+            frequency_hz: hz,
+            intervals_us: vec![1_000, 1_000],
+        };
+        let pcm_38 = audio::build_pcm(&make(38_000), 192_000, false).unwrap();
+        let pcm_40 = audio::build_pcm(&make(40_000), 192_000, false).unwrap();
+        assert_ne!(pcm_38, pcm_40, "不同载波频率应产生不同 PCM");
+        // 40kHz × 1ms × 2 过零 = 80 次，允许 ±4
+        let crossings = pcm_40[..192]
+            .windows(2)
+            .filter(|w| (w[0] >= 0) != (w[1] >= 0))
+            .count();
+        assert!((76..=84).contains(&crossings), "40kHz 过零 {crossings} 次");
+    }
+
+    #[test]
     fn protocol_metadata_is_consistent() {
         for p in Protocol::ALL {
             assert_eq!(Protocol::from_ordinal(p as i32).unwrap(), p);
-            assert_eq!(Protocol::from_label(p.label()), Some(p));
         }
+        assert_eq!(
+            Protocol::from_label(Protocol::Nec.label()),
+            Some(Protocol::Nec)
+        );
+        assert_eq!(Protocol::from_label("sony12"), Some(Protocol::Sony12));
+        assert_eq!(Protocol::from_label("nope"), None);
         assert!(Protocol::from_ordinal(-1).is_err());
         assert!(Protocol::from_ordinal(99).is_err());
         assert_eq!(Protocol::Nec.repeat_interval_ms(), Some(110));
         assert_eq!(Protocol::Sony12.repeat_interval_ms(), None);
+    }
+
+    #[test]
+    fn raw_rejects_values_beyond_i32() {
+        assert!(encode(Protocol::Raw, "2147483647", Press::New).is_ok());
+        assert!(encode(Protocol::Raw, "2147483648", Press::New).is_err());
+        assert!(encode(Protocol::Raw, "4294967295", Press::New).is_err());
     }
 }

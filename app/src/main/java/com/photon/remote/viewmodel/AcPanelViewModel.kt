@@ -164,8 +164,12 @@ class AcPanelViewModel(
     fun sendGenericButton(button: RemoteButton, press: PressKind) {
         val d = _device.value ?: return
         viewModelScope.launch {
-            val ok = dispatcher.onQueue {
-                codeResolver.resolve(d, button, press)?.let { transmitter.transmit(it) } ?: false
+            val ok = try {
+                dispatcher.onQueue {
+                    codeResolver.resolve(d, button, press)?.let { transmitter.transmit(it) } ?: false
+                }
+            } catch (e: IllegalArgumentException) {
+                false
             }
             if (!ok) flashFailed()
         }
@@ -205,8 +209,12 @@ class AcPanelViewModel(
         _status.value = next
         acStatusCache.set(deviceId, next)   // 同步写内存 + 协程回写 SettingsStore
         viewModelScope.launch {
-            val ok = dispatcher.onQueue {
-                codeResolver.resolve(d, acButton(keyCode))?.let { transmitter.transmit(it) } ?: false
+            val ok = try {
+                dispatcher.onQueue {
+                    codeResolver.resolve(d, acButton(keyCode))?.let { transmitter.transmit(it) } ?: false
+                }
+            } catch (e: IllegalArgumentException) {
+                false
             }
             if (!ok) flashFailed()
             if (refreshAfter) refreshSupports(next)   // 模式变化 → 重新查询能力

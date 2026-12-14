@@ -156,9 +156,13 @@ class MacroViewModel(application: Application) : AndroidViewModel(application) {
                         return@launch
                     }
                     // resolveOneShot + transmit 作为单个原子队列任务，与页面按键互不交错
-                    dispatcher.onQueue {
-                        codeResolver.resolveOneShot(device, button)
-                            ?.let { transmitter.transmit(it) } ?: false
+                    val ok = try {
+                        dispatcher.onQueue {
+                            codeResolver.resolveOneShot(device, button)
+                                ?.let { transmitter.transmit(it) } ?: false
+                        }
+                    } catch (e: IllegalArgumentException) {
+                        false   // 单步参数非法：按发送失败跳过继续
                     }
                     // 步骤延迟：上一步发送后的等待间隔（最后一步无需等待）
                     if (index < steps.lastIndex && step.delayMs > 0) delay(step.delayMs)

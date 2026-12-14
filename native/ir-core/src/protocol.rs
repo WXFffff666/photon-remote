@@ -55,6 +55,12 @@ pub enum EncodeError {
     RawNotInteger { token: String },
     /// RAW 码含 0 或负数
     RawNotPositive { value: String },
+    /// 音频 PCM 参数错误（采样率过低 / 波形非法）
+    AudioInvalid { message: String },
+    /// USB RLE 帧参数或格式错误
+    UsbInvalid { message: String },
+    /// JNI 传入的数组/标量参数非法
+    InvalidInput { message: String },
     /// 协议序号越界（JNI 传入非法值）
     UnknownProtocol(i32),
 }
@@ -78,6 +84,9 @@ impl EncodeError {
             EncodeError::RawNotPositive { value } => {
                 format!("RAW 码时长必须为正数: {value}")
             }
+            EncodeError::AudioInvalid { message } => message.clone(),
+            EncodeError::UsbInvalid { message } => message.clone(),
+            EncodeError::InvalidInput { message } => message.clone(),
             EncodeError::UnknownProtocol(ordinal) => format!("未知协议序号: {ordinal}"),
         }
     }
@@ -198,9 +207,20 @@ fn push_bit(out: &mut Vec<u32>, mark: u32, zero: u32, one: u32, bit: bool) {
 }
 
 /// 尾部补零到目标整帧时长（不足则补 0，超长不截断）。
+///
+/// 波形必须以 space 结尾（偶数长度、mark/space 交替）。若当前序列已经以
+/// space 结尾（偶数长度），补零并入最后一段 space；否则（以 mark 结尾）
+/// 追加一个新的 space 段。
 fn pad_frame(intervals: &mut Vec<u32>, target_us: u32) {
     let used: u32 = intervals.iter().copied().sum();
-    intervals.push(target_us.saturating_sub(used));
+    let remain = target_us.saturating_sub(used);
+    if intervals.len() % 2 == 0 {
+        if let Some(last) = intervals.last_mut() {
+            *last = last.saturating_add(remain);
+        }
+    } else {
+        intervals.push(remain);
+    }
 }
 
 /// 解析 hex 码。与 Kotlin `trim().uppercase().padStart(width,'0')` 等价：
@@ -469,9 +489,10 @@ fn raw(code: &str) -> Result<Pattern, EncodeError> {
                 value: token.to_string(),
             });
         }
-        if value > u32::MAX as i64 {
-            return Err(EncodeError::RawNotPositive {
-                value: token.to_string(),
+        // 与 Kotlin RawEncoder 的 Int 输入域保持一致：超过 i32::MAX 视为非整数
+        if value > i32::MAX as i64 {
+            return Err(EncodeError::RawNotInteger {
+                token: token.to_string(),
             });
         }
         p.push(value as u32);
@@ -495,15 +516,18 @@ fn raw(code: &str) -> Result<Pattern, EncodeError> {
 // ---------------------------------------------------------------------------
 
 /// 协议长按重复帧（NEC 家族 9000/2250+562；JVC 525µs 短爆发）。
+///
+/// 输出同样遵守“偶数长度、以 space 结尾”约定，末尾补 1µs 终止 space
+/// （与 `RawEncoder.TRAIL_SPACE` 一致）。
 fn repeat_pattern(protocol: Protocol) -> Option<Pattern> {
     match protocol {
         Protocol::Nec | Protocol::Necx1 | Protocol::Necx2 => Some(Pattern {
             frequency_hz: protocol.carrier_hz(),
-            intervals_us: vec![9_000, 2_250, 562],
+            intervals_us: vec![9_000, 2_250, 562, 1],
         }),
         Protocol::Jvc => Some(Pattern {
             frequency_hz: 38_000,
-            intervals_us: vec![525],
+            intervals_us: vec![525, 1],
         }),
         _ => None,
     }

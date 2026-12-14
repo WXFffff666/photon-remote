@@ -59,12 +59,17 @@ object NativeIrBridge {
         if (isAvailable) nativeRepeatIntervalMs(protocolOrdinal).takeIf { it >= 0 } else null
 
     /**
-     * 合成 38kHz 载波 PCM。
+     * 合成载波 PCM（载波频率由 pattern.frequency 决定）。
      *
      * @return 16bit PCM；stereo 时左右交错。原生不可用返回 null。
      */
-    fun buildPcm(intervals: IntArray, sampleRateHz: Int, stereo: Boolean): ShortArray? =
-        if (isAvailable) nativeBuildPcm(intervals, sampleRateHz, stereo) else null
+    fun buildPcm(
+        intervals: IntArray,
+        sampleRateHz: Int,
+        stereo: Boolean,
+        frequencyHz: Int = 38_000,
+    ): ShortArray? =
+        if (isAvailable) nativeBuildPcm(intervals, sampleRateHz, stereo, frequencyHz) else null
 
     /** 构造 USB RLE 帧；原生不可用返回 null。 */
     fun buildRleFrame(frequencyHz: Int, intervals: IntArray): ByteArray? =
@@ -86,7 +91,12 @@ object NativeIrBridge {
     private external fun nativeRepeatIntervalMs(protocolOrdinal: Int): Int
 
     @JvmStatic
-    private external fun nativeBuildPcm(intervals: IntArray, sampleRateHz: Int, stereo: Boolean): ShortArray?
+    private external fun nativeBuildPcm(
+        intervals: IntArray,
+        sampleRateHz: Int,
+        stereo: Boolean,
+        frequencyHz: Int,
+    ): ShortArray?
 
     @JvmStatic
     private external fun nativeBuildRleFrame(frequencyHz: Int, intervals: IntArray): ByteArray?

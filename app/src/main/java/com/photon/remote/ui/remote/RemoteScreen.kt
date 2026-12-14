@@ -57,6 +57,8 @@ fun RemoteScreen(
 ) {
     // ViewModel：依赖从手动 DI 容器（PhotonApplication.container）获取
     val app = LocalContext.current.applicationContext as PhotonApplication
+    // 音量/麦克风/震动设置在遥控器页即时生效
+    val hapticEnabled by app.container.settingsStore.haptic.collectAsState(initial = true)
     val viewModel: RemoteViewModel = viewModel(key = "remote-$deviceId") {
         RemoteViewModel(
             deviceId = deviceId,
@@ -84,6 +86,8 @@ fun RemoteScreen(
     val customKeys = remember(d.layoutJson) { d.layoutJson?.let { decodeLayout(it) } }
     // 平板宽容器（640dp）方向键加大到 72dp（计划 §5.10）
     val dpadKeySize = if (maxContentWidth >= 600.dp) 72.dp else 64.dp
+    // 无任何可用发射器时禁用发送键（设备/按键变化或页面重组时重新探测）
+    val transmitterAvailable = remember(d, buttons) { viewModel.hasAnyTransmitter() }
 
     // 遥控器容器：居中限宽（手机 480dp / 平板详情 640dp，不随屏宽拉伸）
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -112,6 +116,8 @@ fun RemoteScreen(
                     keys = customKeys,
                     failedId = failedId,
                     viewModel = viewModel,
+                    hapticEnabled = hapticEnabled,
+                    transmitterAvailable = transmitterAvailable,
                 )
             } else {
                 // 默认布局模板
@@ -121,6 +127,8 @@ fun RemoteScreen(
                     failedId = failedId,
                     viewModel = viewModel,
                     dpadKeySize = dpadKeySize,
+                    hapticEnabled = hapticEnabled,
+                    transmitterAvailable = transmitterAvailable,
                 )
             }
             Spacer(Modifier.height(24.dp))

@@ -54,10 +54,10 @@ class JvcEncoderTest {
 
     @Test
     fun `REPEAT 仅发 525 微秒 mark 短爆发`() {
-        // JVC 标准重复帧 = 仅 525µs mark 短爆发，与 hex 无关
+        // JVC 标准重复帧 = 525µs mark 短爆发 + 1µs 终止 space，与 hex 无关
         val pattern = JvcEncoder.encode("0402", PressKind.REPEAT)
         assertEquals(38_000, pattern.frequency)
-        assertArrayEquals(intArrayOf(525), pattern.intervals)
+        assertArrayEquals(intArrayOf(525, 1), pattern.intervals)
     }
 
     @Test

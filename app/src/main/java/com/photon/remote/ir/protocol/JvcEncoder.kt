@@ -46,7 +46,7 @@ object JvcEncoder : IrProtocolEncoder {
     override fun encode(hex: String, press: PressKind): IRPattern {
         // 长按重复：标准 JVC 重复帧 = 仅 525µs mark 短爆发，与 hex 无关
         if (press == PressKind.REPEAT) {
-            return IRPattern(FREQUENCY, intArrayOf(BIT_MARK))
+            return IRPattern(FREQUENCY, intArrayOf(BIT_MARK, 1))
         }
 
         val normalized = hex.trim().uppercase().padStart(4, '0')

@@ -41,6 +41,8 @@ fun NumpadSection(
     buttons: List<RemoteButton>,
     failedId: Long?,
     onSend: (RemoteButton, PressKind) -> Unit,
+    hapticEnabled: Boolean = true,
+    enabled: Boolean = true,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
 
@@ -68,13 +70,13 @@ fun NumpadSection(
         // 数字键盘展开内容（0-9 + 收起）
         AnimatedVisibility(visible = expanded) {
             Column(modifier = Modifier.padding(top = 12.dp)) {
-                rowsOf(buttons, listOf("NUM_1", "NUM_2", "NUM_3"), failedId, onSend)
+                rowsOf(buttons, listOf("NUM_1", "NUM_2", "NUM_3"), failedId, onSend, hapticEnabled, enabled)
                 Spacer(Modifier.size(8.dp))
-                rowsOf(buttons, listOf("NUM_4", "NUM_5", "NUM_6"), failedId, onSend)
+                rowsOf(buttons, listOf("NUM_4", "NUM_5", "NUM_6"), failedId, onSend, hapticEnabled, enabled)
                 Spacer(Modifier.size(8.dp))
-                rowsOf(buttons, listOf("NUM_7", "NUM_8", "NUM_9"), failedId, onSend)
+                rowsOf(buttons, listOf("NUM_7", "NUM_8", "NUM_9"), failedId, onSend, hapticEnabled, enabled)
                 Spacer(Modifier.size(8.dp))
-                rowsOf(buttons, listOf("NUM_0"), failedId, onSend, trailingCollapse = { expanded = false })
+                rowsOf(buttons, listOf("NUM_0"), failedId, onSend, hapticEnabled, enabled, trailingCollapse = { expanded = false })
             }
         }
     }
@@ -87,6 +89,8 @@ private fun rowsOf(
     keyIds: List<String>,
     failedId: Long?,
     onSend: (RemoteButton, PressKind) -> Unit,
+    hapticEnabled: Boolean = true,
+    enabled: Boolean = true,
     trailingCollapse: (() -> Unit)? = null,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,6 +101,8 @@ private fun rowsOf(
                     size = 64.dp,
                     shape = ButtonShape.ROUNDED,
                     sendFailed = failedId == button.id,
+                    hapticEnabled = hapticEnabled,
+                    enabled = enabled,
                     onSend = { press -> onSend(button, press) },
                 )
             }
@@ -107,6 +113,7 @@ private fun rowsOf(
                 label = "收起",
                 size = 64.dp,
                 shape = ButtonShape.ROUNDED,
+                hapticEnabled = hapticEnabled,
                 onSend = { collapse() },
             )
         }

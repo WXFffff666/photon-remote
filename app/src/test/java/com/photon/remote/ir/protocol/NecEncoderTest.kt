@@ -60,10 +60,10 @@ class NecEncoderTest {
 
     @Test
     fun `REPEAT 输出标准短重复帧`() {
-        // NEC 规范重复帧：9000/2250 + 562µs mark，不补零到 108800
+        // NEC 规范重复帧：9000/2250 + 562µs mark，末尾补 1µs 终止 space（不补零到 108800）
         val pattern = NecEncoder.encode("00FF12ED", PressKind.REPEAT)
         assertEquals(38_000, pattern.frequency)
-        assertArrayEquals(intArrayOf(9000, 2250, 562), pattern.intervals)
+        assertArrayEquals(intArrayOf(9000, 2250, 562, 1), pattern.intervals)
     }
 
     @Test
