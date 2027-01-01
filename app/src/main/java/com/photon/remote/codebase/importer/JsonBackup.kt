@@ -139,6 +139,10 @@ object JsonBackup {
             throw IllegalArgumentException("不支持的备份版本 v$version（当前仅支持 v1）")
         }
 
+        // v1 导出始终含三个数组；错选任意 JSON 或缺字段不能被解释成清空设备。
+        for (key in listOf("devices", "buttons", "macros")) {
+            require(root[key] is JsonArray) { "备份字段 $key 缺失或不是数组，已拒绝覆盖" }
+        }
         val skipped = mutableListOf<String>()
 
         // 3) 设备：逐条解码，非法记录跳过
@@ -172,6 +176,19 @@ object JsonBackup {
             }
         }
 
+        // 导出文件 ID 应唯一且为已持久化的正整数，否则引用映射存在歧义。
+        require(devices.all { it.id > 0 } && devices.map { it.id }.distinct().size == devices.size) {
+            "备份包含无效或重复的设备 ID，已拒绝覆盖"
+        }
+        require(buttons.all { it.id > 0 } && buttons.map { it.id }.distinct().size == buttons.size) {
+            "备份包含无效或重复的按键 ID，已拒绝覆盖"
+        }
+        require(macros.all { it.id > 0 } && macros.map { it.id }.distinct().size == macros.size) {
+            "备份包含无效或重复的宏 ID，已拒绝覆盖"
+        }
+        require(devices.isNotEmpty() || buttons.isNotEmpty() || macros.isNotEmpty() || skipped.isEmpty()) {
+            "备份中的记录全部无效，已拒绝覆盖。现有设备保持不变。"
+        }
         return ImportResult(devices = devices, buttons = buttons, macros = macros, skipped = skipped)
     }
 

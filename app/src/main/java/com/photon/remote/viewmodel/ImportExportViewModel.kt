@@ -15,8 +15,10 @@ import com.photon.remote.data.local.entity.RemoteButton
 import com.photon.remote.data.model.ButtonAction
 import com.photon.remote.data.model.CodeSource
 import com.photon.remote.data.model.DeviceType
-import com.photon.remote.data.model.MacroStep
 import com.photon.remote.data.model.toJson
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,11 +69,15 @@ class ImportExportViewModel(application: Application) : AndroidViewModel(applica
     // ---------- Uri 辅助（页面选择文件后调用） ----------
 
     /** 读取 Uri 全文为字符串（UTF-8）；失败返回 null（中文原因由页面提示） */
-    suspend fun readText(uri: Uri): String? = try {
-        getApplication<Application>().contentResolver
-            .openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-    } catch (e: Exception) {
-        null
+    suspend fun readText(uri: Uri): String? = withContext(Dispatchers.IO) {
+        try {
+            getApplication<Application>().contentResolver
+                .openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /** 查询文件显示名（OpenableColumns.DISPLAY_NAME）；查询失败返回 null */
@@ -191,7 +197,8 @@ class ImportExportViewModel(application: Application) : AndroidViewModel(applica
         _busy.value = true
         viewModelScope.launch {
             try {
-                val result = JsonBackup.import(content)
+                pendingImport = null
+                val result = withContext(Dispatchers.Default) { JsonBackup.import(content) }
                 pendingImport = result
                 val summary = "成功解析：设备 ${result.devices.size} 台 / 按键 ${result.buttons.size} 个 / 宏 ${result.macros.size} 条" +
                     if (result.skipped.isEmpty()) "（无跳过）" else "；跳过/失败 ${result.skipped.size} 条"
@@ -206,6 +213,7 @@ class ImportExportViewModel(application: Application) : AndroidViewModel(applica
 
     /** 取消覆盖确认（回到空闲，不写库） */
     fun cancelOverwrite() {
+        if (_busy.value) return
         pendingImport = null
         _state.value = ImportState.Idle
     }
@@ -218,56 +226,25 @@ class ImportExportViewModel(application: Application) : AndroidViewModel(applica
      * 宏的 stepsJson 按映射重写 deviceId/buttonId，保证宏步骤仍指向正确设备与按键。
      */
     fun confirmOverwrite() {
+        if (_busy.value) return
         val result = pendingImport ?: return
+        pendingImport = null
         _busy.value = true
         viewModelScope.launch {
             try {
-                // 1) 清空现有数据：先删宏（避免设备级联清理反复扫描），再删设备（外键级联按键）
-                repository.macros.first().forEach { repository.deleteMacro(it) }
-                repository.devices.first().forEach { repository.deleteDevice(it) }
-
-                // 2) 设备：旧 id → 新 id 映射
-                val deviceIdMap = mutableMapOf<Long, Long>()
-                result.devices.forEach { d ->
-                    deviceIdMap[d.id] = repository.addDevice(
-                        d.copy(id = 0, createdAt = System.currentTimeMillis()),
-                    )
-                }
-
-                // 3) 按键：deviceId 重映射，旧按键 id → 新 id 映射
-                val buttonIdMap = mutableMapOf<Long, Long>()
-                result.buttons.forEach { b ->
-                    val newDeviceId = deviceIdMap[b.deviceId] ?: return@forEach
-                    buttonIdMap[b.id] = repository.addButton(b.copy(id = 0, deviceId = newDeviceId))
-                }
-
-                // 4) 宏：stepsJson 内 deviceId/buttonId 重映射；无法映射的步骤丢弃（保留宏主体）
-                result.macros.forEach { m ->
-                    val steps = runCatching {
-                        MacroStep.codec.decodeFromString<List<MacroStep>>(m.stepsJson)
-                    }.getOrDefault(emptyList())
-                    val remapped = steps.mapNotNull { s ->
-                        val newDevice = deviceIdMap[s.deviceId] ?: return@mapNotNull null
-                        val newButton = buttonIdMap[s.buttonId] ?: return@mapNotNull null
-                        s.copy(deviceId = newDevice, buttonId = newButton)
-                    }
-                    repository.addMacro(
-                        m.copy(
-                            id = 0,
-                            stepsJson = MacroStep.codec.encodeToString(remapped),
-                            createdAt = System.currentTimeMillis(),
-                        ),
-                    )
-                }
-
-                pendingImport = null
+                val restored = repository.restoreBackup(result)
+                val warnings = if (restored.droppedSteps > 0)
+                    result.skipped + "已移除 ${restored.droppedSteps} 个无法匹配设备及按键的宏步骤"
+                else result.skipped
                 _state.value = ImportState.Done(
                     "导入 JSON 备份",
-                    "已全量替换：设备 ${deviceIdMap.size} 台 / 按键 ${buttonIdMap.size} 个 / 宏 ${result.macros.size} 条",
-                    result.skipped,
+                    "已全量替换：设备 ${restored.devices} 台 / 按键 ${restored.buttons} 个 / 宏 ${restored.macros} 条",
+                    warnings,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.value = ImportState.Failed("导入 JSON 备份", "覆盖导入失败：${e.message}")
+                _state.value = ImportState.Failed("导入 JSON 备份", "覆盖导入失败，原数据已保留：${e.message}")
             } finally {
                 _busy.value = false
             }

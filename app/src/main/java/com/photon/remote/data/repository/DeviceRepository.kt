@@ -1,8 +1,8 @@
 package com.photon.remote.data.repository
 
-import com.photon.remote.data.local.ButtonDao
-import com.photon.remote.data.local.DeviceDao
-import com.photon.remote.data.local.MacroDao
+import androidx.room.withTransaction
+import com.photon.remote.codebase.importer.ImportResult
+import com.photon.remote.data.local.AppDatabase
 import com.photon.remote.data.local.entity.Device
 import com.photon.remote.data.local.entity.Macro
 import com.photon.remote.data.local.entity.RemoteButton
@@ -16,10 +16,11 @@ import kotlinx.coroutines.flow.Flow
  * （RemoteButton 由外键 CASCADE 删除；宏步骤按 §2.2 宏清理规则从 stepsJson 移除）。
  */
 class DeviceRepository(
-    private val deviceDao: DeviceDao,
-    private val buttonDao: ButtonDao,
-    private val macroDao: MacroDao,
+    private val database: AppDatabase,
 ) {
+    private val deviceDao = database.deviceDao()
+    private val buttonDao = database.buttonDao()
+    private val macroDao = database.macroDao()
 
     /** 设备列表（按 sortOrder 升序） */
     val devices: Flow<List<Device>> = deviceDao.observeDevices()
@@ -50,6 +51,45 @@ class DeviceRepository(
             cleanupMacroSteps(macro, device.id)?.let { macroDao.updateMacro(it) }
         }
         deviceDao.deleteDevice(device)
+    }
+
+    /** 恢复备份的实际写入数量与丢弃的宏步骤。 */
+    data class RestoreSummary(val devices: Int, val buttons: Int, val macros: Int, val droppedSteps: Int)
+
+    /**
+     * 全量替换必须在一个事务内完成：任何插入失败、取消或数据库异常都会回滚，
+     * 不能留下「旧设备已删，新设备只写了一半」的中间状态。
+     */
+    suspend fun restoreBackup(result: ImportResult): RestoreSummary = database.withTransaction {
+        macroDao.getMacros().forEach { macroDao.deleteMacro(it) }
+        deviceDao.getAllDevices().forEach { deviceDao.deleteDevice(it) }
+
+        val deviceIds = mutableMapOf<Long, Long>()
+        result.devices.forEach { device ->
+            require(device.id > 0 && device.id !in deviceIds) { "备份设备 ID 无效或重复" }
+            deviceIds[device.id] = deviceDao.insertDevice(device.copy(id = 0))
+        }
+        val buttonIds = mutableMapOf<Pair<Long, Long>, Long>()
+        result.buttons.forEach { button ->
+            val newDevice = requireNotNull(deviceIds[button.deviceId]) { "备份按键引用不存在的设备" }
+            val key = button.deviceId to button.id
+            require(button.id > 0 && key !in buttonIds) { "备份按键 ID 无效或重复" }
+            buttonIds[key] = buttonDao.insertButton(button.copy(id = 0, deviceId = newDevice))
+        }
+
+        var droppedSteps = 0
+        result.macros.forEach { macro ->
+            val steps = parseSteps(macro.stepsJson)
+            val remapped = steps.mapNotNull { step ->
+                val device = deviceIds[step.deviceId] ?: return@mapNotNull null
+                // 配对查找：不能把另一台设备的按键误连到当前设备。
+                val button = buttonIds[step.deviceId to step.buttonId] ?: return@mapNotNull null
+                step.copy(deviceId = device, buttonId = button)
+            }
+            droppedSteps += steps.size - remapped.size
+            macroDao.insertMacro(macro.copy(id = 0, stepsJson = MacroStep.codec.encodeToString(remapped)))
+        }
+        RestoreSummary(deviceIds.size, buttonIds.size, result.macros.size, droppedSteps)
     }
 
     // ---------- 排序 / 收藏 ----------

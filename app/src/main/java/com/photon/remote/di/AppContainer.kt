@@ -104,9 +104,7 @@ class AppContainer(context: Context) {
     val database: AppDatabase = AppDatabase.getInstance(appContext)
 
     /** 设备仓储（设备 + 按键 + 宏 统一入口） */
-    val repository: DeviceRepository = DeviceRepository(
-        database.deviceDao(), database.buttonDao(), database.macroDao(),
-    )
+    val repository: DeviceRepository = DeviceRepository(database)
 
     // ---------- 红外发射层（Todo 26-31 UI 阶段追加） ----------
 
