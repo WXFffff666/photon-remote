@@ -3,6 +3,8 @@ package com.photon.remote.data.repository
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.photon.remote.codebase.importer.ImportResult
+import com.photon.remote.codebase.importer.JsonBackup
 import com.photon.remote.data.local.AppDatabase
 import com.photon.remote.data.local.entity.Device
 import com.photon.remote.data.local.entity.Macro
@@ -44,7 +46,7 @@ class DeviceRepositoryTest {
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        repository = DeviceRepository(db.deviceDao(), db.buttonDao(), db.macroDao())
+        repository = DeviceRepository(db)
     }
 
     @After
@@ -239,6 +241,62 @@ class DeviceRepositoryTest {
         // 引用原设备步骤的宏不受影响
         val saved = repository.getMacro(macroId)!!
         assertEquals(steps, MacroStep.codec.decodeFromString<List<MacroStep>>(saved.stepsJson))
+    }
+
+    @Test
+    fun 恢复备份_失败事务完整回滚原设备按键宏() = runBlocking {
+        val oldId = repository.addDevice(newDevice("保留当前设备"))
+        val oldButton = repository.addButton(newButton(oldId, "POWER", "原按键", null))
+        val oldMacro = Macro(
+            name = "原宏",
+            stepsJson = MacroStep.codec.encodeToString(listOf(MacroStep(oldId, oldButton))),
+        )
+        val oldMacroId = repository.addMacro(oldMacro)
+        val before = repository.devices.first()
+        val beforeButtons = repository.getButtons(oldId)
+        val bad = ImportResult(
+            devices = listOf(newDevice("备份设备").copy(id = 42)),
+            buttons = listOf(newButton(99, "OK", "孤儿按键", null).copy(id = 43)),
+            macros = emptyList(),
+            skipped = emptyList(),
+        )
+        val failure = runCatching { repository.restoreBackup(bad) }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertEquals(before, repository.devices.first())
+        assertEquals(beforeButtons, repository.getButtons(oldId))
+        assertEquals(oldMacro.copy(id = oldMacroId), repository.getMacro(oldMacroId))
+    }
+
+    @Test
+    fun 恢复备份_正确重映射宏设备与按键组合() = runBlocking {
+        repository.addDevice(newDevice("即将替换"))
+        val devices = listOf(
+            newDevice("A").copy(id = 100, createdAt = 1234),
+            newDevice("B").copy(id = 200),
+        )
+        val buttons = listOf(
+            newButton(100, "POWER", "A", null).copy(id = 101),
+            newButton(200, "OK", "B", null).copy(id = 201),
+        )
+        val macro = Macro(
+            id = 300,
+            name = "组合宏",
+            stepsJson = MacroStep.codec.encodeToString(listOf(
+                MacroStep(100, 101, 150),
+                MacroStep(100, 201, 250), // 设备和按键各存在，但彼此不匹配。
+                MacroStep(200, 201, 350),
+            )),
+        )
+        val result = repository.restoreBackup(JsonBackup.import(JsonBackup.export(devices, buttons, listOf(macro))))
+        assertEquals(DeviceRepository.RestoreSummary(2, 2, 1, 1), result)
+        val restored = repository.devices.first().associateBy { it.name }
+        val a = restored.getValue("A")
+        val b = restored.getValue("B")
+        assertEquals(1234L, a.createdAt)
+        val aButton = repository.getButtons(a.id).single()
+        val bButton = repository.getButtons(b.id).single()
+        val steps = MacroStep.codec.decodeFromString<List<MacroStep>>(repository.macros.first().single().stepsJson)
+        assertEquals(listOf(MacroStep(a.id, aButton.id, 150), MacroStep(b.id, bButton.id, 350)), steps)
     }
 
     // ---------- 工具 ----------

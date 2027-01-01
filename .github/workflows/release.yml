@@ -103,7 +103,13 @@ jobs:
           restore-keys: cargo-release-${{ runner.os }}-
 
       - name: Install cargo-ndk
-        run: cargo install cargo-ndk --version 4.1.2 --locked
+        run: |
+          # actions/cache restores executables, not Cargo install metadata.
+          # Reuse only the exact expected version; repair partial/stale caches otherwise.
+          if [ "$(cargo ndk --version 2>/dev/null || true)" != "cargo-ndk 4.1.2" ]; then
+            cargo install cargo-ndk --version 4.1.2 --locked --force
+          fi
+          cargo ndk --version
 
       - name: Check Rust core
         working-directory: native/ir-core
@@ -178,7 +184,15 @@ jobs:
             echo "::error::Release APK is signed with a debug key — distribution forbidden"
             exit 1
           fi
-          echo "Release signing valid (not debug)"
+          # Historical v1.3.1 signer fingerprint (public APK). An accidental key
+          # change would prevent Android from upgrading existing installations.
+          EXPECTED_SIGNER="50d81aad91374211f838abb8239ca40b19c4a96029aca2b92a2b982b85d745dd"
+          ACTUAL_SIGNER=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p')
+          if [ "$ACTUAL_SIGNER" != "$EXPECTED_SIGNER" ]; then
+            echo "::error::Release signer does not match the historical public v1.3.1 certificate; refusing to publish."
+            exit 1
+          fi
+          echo "Release signing valid (historical signer matches)"
 
       - name: Upload mapping and native symbols (if present)
         uses: actions/upload-artifact@v4
@@ -201,7 +215,15 @@ jobs:
           {
             echo "## Photon Remote ${TAG}"
             echo ""
-            echo "### Rust 红外引擎（本版核心变更）"
+            if [ "$TAG" = "v1.3.2" ]; then
+              echo "### 备份恢复可靠性维护"
+              echo ""
+              echo "- 全量替换由 Room 单事务完成，写入失败时保留原设备、按键、宏。"
+              echo "- 拒绝错误格式、重复 ID、全部损坏备份；宏步骤按设备和按键配对重映射。"
+              echo "- 导入文件读取移出主线程，阻止重复确认；历史签名校验用于无损覆盖升级。"
+              echo ""
+            fi
+            echo "### Rust 红外引擎（保持既有能力）"
             echo ""
             echo "- 14 种红外协议的波形编码、音频转红外 PCM 合成、USB dongle RLE 帧构造，全部由 Rust 实现（\`native/ir-core\`）"
             echo "- Kotlin 侧保留同构实现作为回退与测试基准，\`RustProtocolParityTest\` 对每一路波形做逐元素比对"

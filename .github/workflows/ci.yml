@@ -66,7 +66,13 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
 
       - name: Install cargo-ndk
-        run: cargo install cargo-ndk --version 4.1.2 --locked
+        run: |
+          # actions/cache restores executables, not Cargo install metadata.
+          # Reuse only the exact expected version; repair partial/stale caches otherwise.
+          if [ "$(cargo ndk --version 2>/dev/null || true)" != "cargo-ndk 4.1.2" ]; then
+            cargo install cargo-ndk --version 4.1.2 --locked --force
+          fi
+          cargo ndk --version
 
       # Rust 引擎是发布产物的核心：fmt / clippy / 单测全绿才算通过
       - name: Check Rust core

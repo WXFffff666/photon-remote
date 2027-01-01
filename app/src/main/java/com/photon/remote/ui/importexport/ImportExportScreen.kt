@@ -198,6 +198,7 @@ fun ImportExportScreen() {
             skipped = s.skipped,
             confirmText = "覆盖导入",
             confirmIsDanger = true,
+            confirmEnabled = !busy,
             onConfirm = viewModel::confirmOverwrite,
             onDismiss = viewModel::cancelOverwrite,
         )
@@ -220,6 +221,7 @@ private fun ResultDialog(
     skipped: List<String>,
     confirmText: String,
     confirmIsDanger: Boolean = false,
+    confirmEnabled: Boolean = true,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit = onConfirm,
 ) {
@@ -244,7 +246,7 @@ private fun ResultDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
+            TextButton(onClick = onConfirm, enabled = confirmEnabled) {
                 Text(
                     confirmText,
                     color = if (confirmIsDanger) MaterialTheme.colorScheme.error
@@ -253,7 +255,7 @@ private fun ResultDialog(
             }
         },
         dismissButton = if (skipped.isNotEmpty() || confirmIsDanger) {
-            { TextButton(onClick = onDismiss) { Text("取消") } }
+            { TextButton(onClick = onDismiss, enabled = confirmEnabled) { Text("取消") } }
         } else null,
     )
 }

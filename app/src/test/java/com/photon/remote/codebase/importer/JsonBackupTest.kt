@@ -162,4 +162,37 @@ class JsonBackupTest {
         }
         assertTrue("异常信息应含 schemaVersion，实际：${e.message}", e.message!!.contains("schemaVersion"))
     }
+    @Test
+    fun `导入_缺少数组或数组格式错误不能误当空备份`() {
+        val files = listOf(
+            """{"schemaVersion":1}""",
+            """{"schemaVersion":1,"devices":[],"buttons":{},"macros":[]}""",
+            """{"schemaVersion":1,"devices":[],"buttons":[],"macros":null}""",
+        )
+        files.forEach { content ->
+            assertThrows(IllegalArgumentException::class.java) { JsonBackup.import(content) }
+        }
+        val empty = JsonBackup.import(JsonBackup.export(emptyList(), emptyList(), emptyList()))
+        assertTrue(empty.devices.isEmpty() && empty.buttons.isEmpty() && empty.macros.isEmpty())
+        assertTrue(empty.skipped.isEmpty())
+    }
+
+    @Test
+    fun `导入_所有记录均损坏时拒绝覆盖`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            JsonBackup.import("""{"schemaVersion":1,"devices":[{}],"buttons":[],"macros":[]}""")
+        }
+    }
+
+    @Test
+    fun `导入_重复持久化ID时拒绝覆盖`() {
+        for (content in listOf(
+            JsonBackup.export(listOf(device, device.copy(name = "另一台")), emptyList(), emptyList()),
+            JsonBackup.export(listOf(device), listOf(button, button.copy(label = "重复")), emptyList()),
+            JsonBackup.export(listOf(device), listOf(button), listOf(macro, macro.copy(name = "重复宏"))),
+        )) {
+            assertThrows(IllegalArgumentException::class.java) { JsonBackup.import(content) }
+        }
+    }
+
 }
