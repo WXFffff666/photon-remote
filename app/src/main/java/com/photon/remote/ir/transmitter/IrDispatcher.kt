@@ -5,6 +5,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -56,15 +58,23 @@ class IrDispatcher(
      */
     suspend fun <T> onQueue(block: suspend () -> T): T {
         val deferred = CompletableDeferred<T>()
+        val caller = currentCoroutineContext()[Job]
         try {
-            queue.send { deferred.completeWith(runCatching { block() }) }
+            queue.send {
+                // Cancellation while waiting in the queue must not emit a
+                // stale IR signal. Once a block starts, keep its atomicity;
+                // a physical frame already in transit cannot be retracted.
+                if (deferred.isActive && caller?.isActive != false) {
+                    deferred.completeWith(runCatching { block() })
+                }
+            }
+            return deferred.await()
         } catch (e: ClosedSendChannelException) {
             throw CancellationException("IrDispatcher is closed", e)
         } catch (e: CancellationException) {
-            // scope 已取消或调用方取消时直接透传，不包装
+            deferred.cancel(e)
             throw e
         }
-        return deferred.await()
     }
 
     /**

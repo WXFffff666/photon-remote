@@ -8,12 +8,8 @@ import com.photon.remote.data.local.entity.Device
 import com.photon.remote.data.local.entity.Macro
 import com.photon.remote.data.local.entity.RemoteButton
 import com.photon.remote.data.model.MacroStep
-import com.photon.remote.ui.macro.MacroExecState
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -28,7 +24,7 @@ import kotlinx.coroutines.launch
  * 执行流程（executeMacro）：一次性加载设备/按键映射 → 逐步骤
  * 设备+按键解析 → resolveOneShot（open→decode→close 自包含）→ transmit →
  * 按步骤 delayMs 等待；每步前置 Running(stepIndex) 供 UI 高亮；
- * 引用的设备/按键已删除 → Failed（中文原因）；发送失败跳过继续；stop() 取消执行。
+ * 引用的设备/按键已删除 → Failed（中文原因）；发送失败停止后续步骤；stop() 取消执行。
  */
 class MacroViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -47,18 +43,11 @@ class MacroViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 宏摘要列表（名称 + 步骤摘要文本，列表卡片渲染用） */
     private val _summaries = MutableStateFlow<List<MacroSummary>>(emptyList())
-    val summaries: StateFlow<List<MacroSummary>> = _summaries.asStateFlow()
+    val summaries = _summaries.asStateFlow()
 
-    /** 宏执行状态（Idle / Running / Done / Failed） */
-    private val _execState = MutableStateFlow<MacroExecState>(MacroExecState.Idle)
-    val execState: StateFlow<MacroExecState> = _execState.asStateFlow()
-
-    /** 正在执行的宏 id（列表页执行中卡片高亮用；空闲为 null） */
-    private val _executingMacroId = MutableStateFlow<Long?>(null)
-    val executingMacroId: StateFlow<Long?> = _executingMacroId.asStateFlow()
-
-    /** 当前执行任务（stop() 取消用） */
-    private var execJob: Job? = null
+    private val execution = MacroExecutionController(viewModelScope)
+    val execState = execution.execState
+    val executingMacroId = execution.executingMacroId
 
     init {
         // 宏列表 → 摘要（每步"设备名 → 按键 label"，步骤间以" → "连接）
@@ -123,76 +112,43 @@ class MacroViewModel(application: Application) : AndroidViewModel(application) {
     // ---------- 执行 ----------
 
     /**
-     * 执行宏：逐步骤 设备/按键解析 → CodeResolver.resolveOneShot（一次性
-     * open→decode→close 自包含）→ IrDispatcher 串行 transmit → 按步骤 delayMs 等待。
-     * 当前步骤通过 Running(stepIndex) 高亮；步骤引用的设备/按键已删除 → Failed；
-     * 发送失败（设备无响应等）跳过继续；全部完成 → Done。已有宏执行中时忽略本次调用。
+     * Resolve and send each step atomically through the shared IR queue.
+     * An unsuccessful step stops the sequence; already sent signals cannot be undone.
      */
     fun executeMacro(macro: Macro) {
-        if (execJob?.isActive == true) return   // 已有宏执行中，忽略
         val steps = parseSteps(macro.stepsJson)
-        if (steps.isEmpty()) {
-            _execState.value = MacroExecState.Failed("该宏没有可执行的步骤")
-            return
-        }
-        _executingMacroId.value = macro.id
-        _execState.value = MacroExecState.Running(0)
-        execJob = viewModelScope.launch {
-            try {
-                // 一次性加载设备与按键映射（避免每步查库）
-                val devices = repository.devices.first().associateBy { it.id }
-                val buttons = devices.keys.associateWith { deviceId ->
-                    runCatching { repository.getButtons(deviceId) }
-                        .getOrDefault(emptyList())
-                        .associateBy { it.id }
-                }
-                steps.forEachIndexed { index, step ->
-                    _execState.value = MacroExecState.Running(index)
-                    val device = devices[step.deviceId]
-                    val button = device?.let { buttons[it.id]?.get(step.buttonId) }
-                    if (device == null || button == null) {
-                        _execState.value =
-                            MacroExecState.Failed("第 ${index + 1} 步引用的设备或按键已删除")
-                        return@launch
-                    }
-                    // resolveOneShot + transmit 作为单个原子队列任务，与页面按键互不交错
-                    val ok = try {
-                        dispatcher.onQueue {
-                            codeResolver.resolveOneShot(device, button)
-                                ?.let { transmitter.transmit(it) } ?: false
-                        }
-                    } catch (e: IllegalArgumentException) {
-                        false   // 单步参数非法：按发送失败跳过继续
-                    }
-                    // 步骤延迟：上一步发送后的等待间隔（最后一步无需等待）
-                    if (index < steps.lastIndex && step.delayMs > 0) delay(step.delayMs)
-                }
-                _execState.value = MacroExecState.Done
-            } finally {
-                _executingMacroId.value = null
+        execution.execute(macro.id, steps) {
+            // Snapshot only the devices referenced by this macro.
+            val referenced = steps.map { it.deviceId }.toSet()
+            val devices = repository.devices.first()
+                .filter { it.id in referenced }
+                .associateBy { it.id }
+            val buttons = devices.keys.associateWith { deviceId ->
+                repository.getButtons(deviceId).associateBy { it.id }
             }
+            val sendStep: suspend (MacroStep) -> MacroStepOutcome = { step ->
+                val device = devices[step.deviceId]
+                val button = device?.let { buttons[it.id]?.get(step.buttonId) }
+                if (device == null || button == null) {
+                    MacroStepOutcome.MissingReference
+                } else {
+                    val ok = dispatcher.onQueue {
+                        codeResolver.resolveOneShot(device, button)
+                            ?.let { transmitter.transmit(it) } ?: false
+                    }
+                    if (ok) MacroStepOutcome.Sent else MacroStepOutcome.SendFailed
+                }
+            }
+            sendStep
         }
     }
 
-    /** 停止执行（取消当前执行任务，回到空闲） */
-    fun stop() {
-        execJob?.cancel()
-        execJob = null
-        _execState.value = MacroExecState.Idle
-        _executingMacroId.value = null
-    }
+    fun stop() = execution.stop()
 
-    /** 清除完成/失败提示（列表页结果横幅自动消失用） */
-    fun clearExecState() {
-        if (_execState.value is MacroExecState.Done ||
-            _execState.value is MacroExecState.Failed
-        ) {
-            _execState.value = MacroExecState.Idle
-        }
-    }
+    fun clearExecState() = execution.clearExecState()
 
     override fun onCleared() {
-        execJob?.cancel()
+        execution.stop()
         super.onCleared()
     }
 

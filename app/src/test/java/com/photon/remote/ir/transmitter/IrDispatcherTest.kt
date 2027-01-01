@@ -1,14 +1,18 @@
 package com.photon.remote.ir.transmitter
 
 import com.photon.remote.ir.core.IRPattern
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -91,6 +95,70 @@ class IrDispatcherTest {
             assertEquals(2, b.await())
             assertEquals(listOf("task-a", "task-b"), events)   // 原子性：b 绝不插入 a 中间
         } finally {
+            scope.cancel()
+        }
+    }
+
+
+    @Test
+    fun cancelledQueuedTaskNeverRunsAndQueueRemainsUsable() = runBlocking {
+        val events = mutableListOf<String>()
+        val (dispatcher, scope) = newDispatcher(events)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        try {
+            val first = async {
+                dispatcher.onQueue {
+                    started.complete(Unit)
+                    release.await()
+                    "first"
+                }
+            }
+            started.await()
+            val cancelled = async(start = CoroutineStart.UNDISPATCHED) {
+                dispatcher.onQueue { events += "cancelled"; "wrong" }
+            }
+            cancelled.cancelAndJoin()
+            val next = async(start = CoroutineStart.UNDISPATCHED) {
+                dispatcher.onQueue { events += "next"; "next" }
+            }
+            release.complete(Unit)
+            assertEquals("first", first.await())
+            assertEquals("next", next.await())
+            assertEquals(listOf("next"), events)
+        } finally {
+            release.complete(Unit)
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun cancellingCallerDoesNotInterleaveAlreadyStartedAtomicBlock() = runBlocking {
+        val events = mutableListOf<String>()
+        val (dispatcher, scope) = newDispatcher(events)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        try {
+            val first = async {
+                dispatcher.onQueue {
+                    events += "start"
+                    started.complete(Unit)
+                    release.await()
+                    events += "end"
+                    "first"
+                }
+            }
+            started.await()
+            first.cancelAndJoin()
+            val next = async(start = CoroutineStart.UNDISPATCHED) {
+                dispatcher.onQueue { events += "next"; "next" }
+            }
+            assertFalse(next.isCompleted)
+            release.complete(Unit)
+            assertEquals("next", next.await())
+            assertEquals(listOf("start", "end", "next"), events)
+        } finally {
+            release.complete(Unit)
             scope.cancel()
         }
     }

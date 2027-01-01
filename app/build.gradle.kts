@@ -19,8 +19,8 @@ android {
         applicationId = "com.photon.remote"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.3.2"
+        versionCode = 8
+        versionName = "1.3.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // release 签名配置：兼容本地与 CI。
